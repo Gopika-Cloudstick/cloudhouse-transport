@@ -1,0 +1,1147 @@
+{
+	"web_commit": "e09d0cb",
+	"today": "2026-12-15T06:30:00Z",
+	"format": {
+		"formatMoney": [
+			{
+				"input": [
+					0,
+					"AED"
+				],
+				"output": "AED 0.00"
+			},
+			{
+				"input": [
+					1,
+					"AED"
+				],
+				"output": "AED 1.00"
+			},
+			{
+				"input": [
+					0.01,
+					"AED"
+				],
+				"output": "AED 0.01"
+			},
+			{
+				"input": [
+					0.5,
+					"AED"
+				],
+				"output": "AED 0.50"
+			},
+			{
+				"input": [
+					5,
+					"AED"
+				],
+				"output": "AED 5.00"
+			},
+			{
+				"input": [
+					12.3,
+					"AED"
+				],
+				"output": "AED 12.30"
+			},
+			{
+				"input": [
+					999.99,
+					"AED"
+				],
+				"output": "AED 999.99"
+			},
+			{
+				"input": [
+					1000,
+					"AED"
+				],
+				"output": "AED 1,000.00"
+			},
+			{
+				"input": [
+					1234.5,
+					"AED"
+				],
+				"output": "AED 1,234.50"
+			},
+			{
+				"input": [
+					6804,
+					"AED"
+				],
+				"output": "AED 6,804.00"
+			},
+			{
+				"input": [
+					19999.95,
+					"AED"
+				],
+				"output": "AED 19,999.95"
+			},
+			{
+				"input": [
+					100000,
+					"AED"
+				],
+				"output": "AED 100,000.00"
+			},
+			{
+				"input": [
+					1234567.89,
+					"AED"
+				],
+				"output": "AED 1,234,567.89"
+			},
+			{
+				"input": [
+					999999999999.99,
+					"AED"
+				],
+				"output": "AED 999,999,999,999.99"
+			},
+			{
+				"input": [
+					-45.5,
+					"AED"
+				],
+				"output": "AED -45.50"
+			},
+			{
+				"input": [
+					-0.001,
+					"AED"
+				],
+				"output": "AED -0.00"
+			}
+		],
+		"formatCompact": [
+			{
+				"input": [
+					0,
+					"AED"
+				],
+				"output": "AED 0"
+			},
+			{
+				"input": [
+					12,
+					"AED"
+				],
+				"output": "AED 12"
+			},
+			{
+				"input": [
+					999,
+					"AED"
+				],
+				"output": "AED 999"
+			},
+			{
+				"input": [
+					1000,
+					"AED"
+				],
+				"output": "AED 1K"
+			},
+			{
+				"input": [
+					1250,
+					"AED"
+				],
+				"output": "AED 1.3K"
+			},
+			{
+				"input": [
+					15500,
+					"AED"
+				],
+				"output": "AED 15.5K"
+			},
+			{
+				"input": [
+					999949,
+					"AED"
+				],
+				"output": "AED 999.9K"
+			},
+			{
+				"input": [
+					999950,
+					"AED"
+				],
+				"output": "AED 1M"
+			},
+			{
+				"input": [
+					1000000,
+					"AED"
+				],
+				"output": "AED 1M"
+			},
+			{
+				"input": [
+					2500000,
+					"AED"
+				],
+				"output": "AED 2.5M"
+			},
+			{
+				"input": [
+					1234567890,
+					"AED"
+				],
+				"output": "AED 1.2B"
+			}
+		],
+		"formatDate": [
+			{
+				"input": [
+					"2026-12-15T00:00:00Z"
+				],
+				"output": "15 Dec 2026"
+			},
+			{
+				"input": [
+					"2026-01-05"
+				],
+				"output": "05 Jan 2026"
+			},
+			{
+				"input": [
+					"2024-02-29T20:30:00Z"
+				],
+				"output": "29 Feb 2024"
+			}
+		],
+		"addDays": [
+			{
+				"input": [
+					"2026-12-15",
+					30
+				],
+				"output": "2027-01-14"
+			},
+			{
+				"input": [
+					"2024-02-28",
+					1
+				],
+				"output": "2024-02-29"
+			},
+			{
+				"input": [
+					"2026-03-01",
+					-1
+				],
+				"output": "2026-02-28"
+			},
+			{
+				"input": [
+					"2026-12-31",
+					1
+				],
+				"output": "2027-01-01"
+			}
+		],
+		"daysUntil": [
+			{
+				"input": [
+					"2026-12-15"
+				],
+				"output": 0
+			},
+			{
+				"input": [
+					"2026-12-12"
+				],
+				"output": -3
+			},
+			{
+				"input": [
+					"2027-01-14T00:00:00Z"
+				],
+				"output": 30
+			}
+		],
+		"todayInput": [
+			{
+				"input": [],
+				"output": "2026-12-15"
+			}
+		],
+		"customerLabel": [
+			{
+				"input": [
+					{
+						"name": "Omar",
+						"company": "Gulf LLC"
+					}
+				],
+				"output": "Gulf LLC - Omar"
+			},
+			{
+				"input": [
+					{
+						"name": "Gulf LLC",
+						"company": "gulf llc"
+					}
+				],
+				"output": "gulf llc"
+			},
+			{
+				"input": [
+					{
+						"name": "Chen",
+						"company": ""
+					}
+				],
+				"output": "Chen"
+			},
+			{
+				"input": [
+					{
+						"name": "  Sara ",
+						"company": " Star "
+					}
+				],
+				"output": "Star - Sara"
+			}
+		],
+		"customerPersonName": [
+			{
+				"input": [
+					{
+						"name": "Omar",
+						"company": "Gulf LLC"
+					}
+				],
+				"output": "Omar"
+			},
+			{
+				"input": [
+					{
+						"name": "Gulf LLC",
+						"company": "gulf llc"
+					}
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					{
+						"name": "Chen",
+						"company": ""
+					}
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					{
+						"name": "  Sara ",
+						"company": " Star "
+					}
+				],
+				"output": "Sara"
+			}
+		]
+	},
+	"calc": {
+		"amountInWords": [
+			{
+				"input": [
+					0
+				],
+				"output": "AED Zero Only"
+			},
+			{
+				"input": [
+					1
+				],
+				"output": "AED One Only"
+			},
+			{
+				"input": [
+					0.01
+				],
+				"output": "AED Zero and One Fils Only"
+			},
+			{
+				"input": [
+					0.5
+				],
+				"output": "AED Zero and Fifty Fils Only"
+			},
+			{
+				"input": [
+					5
+				],
+				"output": "AED Five Only"
+			},
+			{
+				"input": [
+					12.3
+				],
+				"output": "AED Twelve and Thirty Fils Only"
+			},
+			{
+				"input": [
+					999.99
+				],
+				"output": "AED Nine Hundred Ninety Nine and Ninety Nine Fils Only"
+			},
+			{
+				"input": [
+					1000
+				],
+				"output": "AED One Thousand Only"
+			},
+			{
+				"input": [
+					1234.5
+				],
+				"output": "AED One Thousand Two Hundred Thirty Four and Fifty Fils Only"
+			},
+			{
+				"input": [
+					6804
+				],
+				"output": "AED Six Thousand Eight Hundred Four Only"
+			},
+			{
+				"input": [
+					19999.95
+				],
+				"output": "AED Nineteen Thousand Nine Hundred Ninety Nine and Ninety Five Fils Only"
+			},
+			{
+				"input": [
+					100000
+				],
+				"output": "AED One Hundred Thousand Only"
+			},
+			{
+				"input": [
+					1234567.89
+				],
+				"output": "AED One Million Two Hundred Thirty Four Thousand Five Hundred Sixty Seven and Eighty Nine Fils Only"
+			},
+			{
+				"input": [
+					999999999999.99
+				],
+				"output": "AED Nine Hundred Ninety Nine Billion Nine Hundred Ninety Nine Million Nine Hundred Ninety Nine Thousand Nine Hundred Ninety Nine and Ninety Nine Fils Only"
+			},
+			{
+				"input": [
+					11
+				],
+				"output": "AED Eleven Only"
+			},
+			{
+				"input": [
+					15
+				],
+				"output": "AED Fifteen Only"
+			},
+			{
+				"input": [
+					20
+				],
+				"output": "AED Twenty Only"
+			},
+			{
+				"input": [
+					21
+				],
+				"output": "AED Twenty One Only"
+			},
+			{
+				"input": [
+					100
+				],
+				"output": "AED One Hundred Only"
+			},
+			{
+				"input": [
+					110
+				],
+				"output": "AED One Hundred Ten Only"
+			},
+			{
+				"input": [
+					115.15
+				],
+				"output": "AED One Hundred Fifteen and Fifteen Fils Only"
+			},
+			{
+				"input": [
+					1000000
+				],
+				"output": "AED One Million Only"
+			},
+			{
+				"input": [
+					2000000000
+				],
+				"output": "AED Two Billion Only"
+			}
+		],
+		"formatNumber": [
+			{
+				"input": [
+					720
+				],
+				"output": "720"
+			},
+			{
+				"input": [
+					17280.5
+				],
+				"output": "17280.5"
+			},
+			{
+				"input": [
+					0.1
+				],
+				"output": "0.1"
+			},
+			{
+				"input": [
+					2.5
+				],
+				"output": "2.5"
+			},
+			{
+				"input": [
+					100
+				],
+				"output": "100"
+			}
+		],
+		"formatInvoiceDate": [
+			{
+				"input": [
+					"2026-08-04T00:00:00Z"
+				],
+				"output": "04-08-2026"
+			},
+			{
+				"input": [
+					null
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					""
+				],
+				"output": ""
+			}
+		]
+	},
+	"vat": {
+		"normalizeVatPercent": [
+			{
+				"input": [
+					0
+				],
+				"output": 0
+			},
+			{
+				"input": [
+					"0"
+				],
+				"output": 0
+			},
+			{
+				"input": [
+					5
+				],
+				"output": 5
+			},
+			{
+				"input": [
+					"5"
+				],
+				"output": 5
+			},
+			{
+				"input": [
+					3
+				],
+				"output": 5
+			},
+			{
+				"input": [
+					""
+				],
+				"output": 0
+			},
+			{
+				"input": [
+					null
+				],
+				"output": 0
+			}
+		],
+		"invoiceHasVat": [
+			{
+				"input": [
+					[]
+				],
+				"output": false
+			},
+			{
+				"input": [
+					null
+				],
+				"output": false
+			},
+			{
+				"input": [
+					[
+						{
+							"tax_percent": 0
+						}
+					]
+				],
+				"output": false
+			},
+			{
+				"input": [
+					[
+						{
+							"tax_percent": 0
+						},
+						{
+							"tax_percent": 5
+						}
+					]
+				],
+				"output": true
+			}
+		]
+	},
+	"balance": {
+		"invoiceBalance": [
+			{
+				"input": [
+					{
+						"status": "unpaid",
+						"total": 1000.1,
+						"paid_amount": 400.05
+					}
+				],
+				"output": 600.05
+			},
+			{
+				"input": [
+					{
+						"status": "partial",
+						"total": 1000.1,
+						"paid_amount": 400.05
+					}
+				],
+				"output": 600.05
+			},
+			{
+				"input": [
+					{
+						"status": "paid",
+						"total": 1000.1,
+						"paid_amount": 400.05
+					}
+				],
+				"output": 600.05
+			},
+			{
+				"input": [
+					{
+						"status": "cancelled",
+						"total": 1000.1,
+						"paid_amount": 400.05
+					}
+				],
+				"output": 0
+			},
+			{
+				"input": [
+					{
+						"status": "closed",
+						"total": 1000.1,
+						"paid_amount": 400.05
+					}
+				],
+				"output": 0
+			},
+			{
+				"input": [
+					{
+						"status": "paid",
+						"total": 10,
+						"paid_amount": 10.5
+					}
+				],
+				"output": 0
+			}
+		]
+	},
+	"period": {
+		"periodRange": [
+			{
+				"input": [
+					"all"
+				],
+				"output": {}
+			},
+			{
+				"input": [
+					"today"
+				],
+				"output": {
+					"from_date": "2026-12-15",
+					"to_date": "2026-12-15"
+				}
+			},
+			{
+				"input": [
+					"this_week"
+				],
+				"output": {
+					"from_date": "2026-12-14",
+					"to_date": "2026-12-15"
+				}
+			},
+			{
+				"input": [
+					"this_month"
+				],
+				"output": {
+					"from_date": "2026-12-01",
+					"to_date": "2026-12-15"
+				}
+			},
+			{
+				"input": [
+					"last_month"
+				],
+				"output": {
+					"from_date": "2026-11-01",
+					"to_date": "2026-11-30"
+				}
+			},
+			{
+				"input": [
+					"this_year"
+				],
+				"output": {
+					"from_date": "2026-01-01",
+					"to_date": "2026-12-15"
+				}
+			},
+			{
+				"input": [
+					"custom",
+					"2026-01-02",
+					""
+				],
+				"output": {
+					"from_date": "2026-01-02"
+				}
+			},
+			{
+				"input": [
+					"custom",
+					"",
+					"2026-02-03"
+				],
+				"output": {
+					"to_date": "2026-02-03"
+				}
+			}
+		]
+	},
+	"password": {
+		"passwordRuleError": [
+			{
+				"input": [
+					"",
+					"user1@example.com"
+				],
+				"output": "Password is required"
+			},
+			{
+				"input": [
+					"short1",
+					"user1@example.com"
+				],
+				"output": "Password must be at least 8 characters"
+			},
+			{
+				"input": [
+					"allletters",
+					"user1@example.com"
+				],
+				"output": "Password must contain at least one letter and one number"
+			},
+			{
+				"input": [
+					"12345678",
+					"user1@example.com"
+				],
+				"output": "Password must contain at least one letter and one number"
+			},
+			{
+				"input": [
+					"Letters123",
+					"user1@example.com"
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"بتثجحخد1",
+					"user1@example.com"
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+					"user1@example.com"
+				],
+				"output": "Password is too long (up to 72 characters)"
+			},
+			{
+				"input": [
+					"Üñîçødé99",
+					"user1@example.com"
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"user1@example.com",
+					"User1@example.com"
+				],
+				"output": "Password cannot be the same as the email address"
+			}
+		]
+	},
+	"validation": {
+		"emailError": [
+			{
+				"input": [
+					""
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"",
+					true
+				],
+				"output": "Email is required"
+			},
+			{
+				"input": [
+					"a@b.co"
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"a@b.co",
+					true
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"bad"
+				],
+				"output": "Enter a valid email address, e.g. name@example.com"
+			},
+			{
+				"input": [
+					"bad",
+					true
+				],
+				"output": "Enter a valid email address, e.g. name@example.com"
+			},
+			{
+				"input": [
+					"a b@c.com"
+				],
+				"output": "Enter a valid email address, e.g. name@example.com"
+			},
+			{
+				"input": [
+					"a b@c.com",
+					true
+				],
+				"output": "Enter a valid email address, e.g. name@example.com"
+			},
+			{
+				"input": [
+					"x@y"
+				],
+				"output": "Enter a valid email address, e.g. name@example.com"
+			},
+			{
+				"input": [
+					"x@y",
+					true
+				],
+				"output": "Enter a valid email address, e.g. name@example.com"
+			},
+			{
+				"input": [
+					" ok@example.com "
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					" ok@example.com ",
+					true
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"first.last+tag@sub.example.ae"
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"first.last+tag@sub.example.ae",
+					true
+				],
+				"output": ""
+			}
+		],
+		"phoneError": [
+			{
+				"input": [
+					""
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"",
+					true
+				],
+				"output": "Phone number is required"
+			},
+			{
+				"input": [
+					"0501234567"
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"050"
+				],
+				"output": "Phone number must be exactly 10 digits"
+			},
+			{
+				"input": [
+					"05a1234567"
+				],
+				"output": "Phone number can only contain digits"
+			}
+		],
+		"sanitizePhone": [
+			{
+				"input": [
+					"+971 50-123 4567"
+				],
+				"output": "9715012345"
+			},
+			{
+				"input": [
+					"abc"
+				],
+				"output": ""
+			},
+			{
+				"input": [
+					"0501234567899"
+				],
+				"output": "0501234567"
+			}
+		]
+	},
+	"vehicle": {
+		"checkVehicleRows": [
+			{
+				"input": [
+					[]
+				],
+				"output": {
+					"errors": {},
+					"rows": []
+				}
+			},
+			{
+				"input": [
+					[
+						{
+							"vehicle_number": "",
+							"vehicle_type": "",
+							"model": ""
+						}
+					]
+				],
+				"output": {
+					"errors": {},
+					"rows": []
+				}
+			},
+			{
+				"input": [
+					[
+						{
+							"vehicle_number": " a 1 ",
+							"vehicle_type": "Truck",
+							"model": ""
+						},
+						{
+							"vehicle_number": "A 1",
+							"vehicle_type": "",
+							"model": ""
+						}
+					]
+				],
+				"output": {
+					"errors": {
+						"1": "This vehicle number is entered more than once"
+					},
+					"rows": [
+						{
+							"vehicle_number": "a 1",
+							"vehicle_type": "Truck",
+							"model": ""
+						},
+						{
+							"vehicle_number": "A 1",
+							"vehicle_type": "",
+							"model": ""
+						}
+					]
+				}
+			},
+			{
+				"input": [
+					[
+						{
+							"vehicle_number": "",
+							"vehicle_type": "Van",
+							"model": ""
+						},
+						{
+							"vehicle_number": "B 2",
+							"vehicle_type": " Van ",
+							"model": "X"
+						}
+					]
+				],
+				"output": {
+					"errors": {
+						"0": "Vehicle number is required"
+					},
+					"rows": [
+						{
+							"vehicle_number": "",
+							"vehicle_type": "Van",
+							"model": ""
+						},
+						{
+							"vehicle_number": "B 2",
+							"vehicle_type": "Van",
+							"model": "X"
+						}
+					]
+				}
+			}
+		]
+	},
+	"layout": {
+		"fillHeightFor": [
+			{
+				"input": [
+					[]
+				],
+				"output": 264
+			},
+			{
+				"input": [
+					[
+						"a"
+					]
+				],
+				"output": 240
+			},
+			{
+				"input": [
+					[
+						"a\nb\nc",
+						"d"
+					]
+				],
+				"output": 182
+			},
+			{
+				"input": [
+					[
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x"
+					]
+				],
+				"output": 19
+			},
+			{
+				"input": [
+					[
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x",
+						"x"
+					]
+				],
+				"output": 0
+			}
+		]
+	}
+}

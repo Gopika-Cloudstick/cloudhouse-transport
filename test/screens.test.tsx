@@ -1,0 +1,147 @@
+import { QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
+import { AxiosError } from "axios"
+import type { ReactNode } from "react"
+import { Provider } from "react-redux"
+
+import { emptyLine } from "@/core/rules/invoice-rules"
+import { authService } from "@/core/services/authService"
+import { bankService } from "@/core/services/bankService"
+import { invoiceService } from "@/core/services/invoiceService"
+import { paymentService } from "@/core/services/paymentService"
+import { SignInScreen } from "@/features/auth/sign-in-screen"
+import { InvoiceDetailScreen } from "@/features/invoices/invoice-detail-screen"
+import { ItemSheet } from "@/features/invoices/item-sheet"
+import { PaymentSheet } from "@/features/payments/payment-sheet"
+import { queryClient } from "@/hooks/query-client"
+import { signedIn, signedOut } from "@/store/auth-slice"
+import { store } from "@/store/store"
+import { ConfirmHost, ToastHost } from "@/ui/hosts"
+import { OverlayHost } from "@/ui/overlay"
+import { makeInvoice } from "./fixtures/invoice"
+
+jest.mock("@/core/services/authService")
+jest.mock("@/core/services/bankService")
+jest.mock("@/core/services/invoiceService")
+jest.mock("@/core/services/paymentService")
+jest.mock("@/features/invoices/share-invoice-sheet", () => ({ ShareInvoiceSheet: () => null }))
+
+const show = (node: ReactNode) =>
+	render(
+		<Provider store={store}>
+			<QueryClientProvider client={queryClient}>
+				<OverlayHost notice={<ToastHost />} cover={null}>
+					{node}
+					<ConfirmHost />
+				</OverlayHost>
+			</QueryClientProvider>
+		</Provider>,
+	)
+const press = (name: string | RegExp) => fireEvent.press(screen.getByRole("button", { name }))
+const noReply = () => new AxiosError("timeout", "ECONNABORTED")
+
+beforeEach(() => {
+	jest.resetAllMocks()
+	jest.mocked(bankService.list).mockResolvedValue([])
+	store.dispatch(signedIn({ id: 1, name: "Admin", email: "admin@example.com", role: "admin" }))
+})
+afterEach(() => {
+	queryClient.clear()
+	store.dispatch(signedOut())
+})
+
+describe("sign in", () => {
+	it("checks the fields before asking the server", async () => {
+		await show(<SignInScreen />)
+		await press("Sign in")
+		expect(screen.getByText("Email is required")).toBeOnTheScreen()
+		expect(screen.getByText("Password is required")).toBeOnTheScreen()
+		expect(authService.login).not.toHaveBeenCalled()
+	})
+	it("shows the server's message", async () => {
+		const refused = new AxiosError("refused")
+		refused.response = { status: 401, data: { error: "Invalid email or password" } } as AxiosError["response"]
+		jest.mocked(authService.login).mockRejectedValue(refused)
+		await show(<SignInScreen />)
+		await fireEvent.changeText(screen.getByLabelText("Email"), "admin@example.com")
+		await fireEvent.changeText(screen.getByLabelText("Password"), "wrong")
+		await press("Sign in")
+		expect(await screen.findByText("Invalid email or password")).toBeOnTheScreen()
+	})
+})
+
+describe("record payment", () => {
+	it("records the full balance", async () => {
+		const onClose = jest.fn()
+		await show(<PaymentSheet invoice={makeInvoice()} onClose={onClose} />)
+		await press("Record payment · AED 205.00")
+		await waitFor(() => expect(onClose).toHaveBeenCalled())
+		expect(paymentService.create).toHaveBeenCalledWith(1, 7, expect.objectContaining({ amount: 205, mode: "Bank Transfer" }))
+	})
+	it("does not accept more than the balance", async () => {
+		await show(<PaymentSheet invoice={makeInvoice()} onClose={jest.fn()} />)
+		await fireEvent.press(screen.getByRole("radio", { name: "Partial payment" }))
+		await fireEvent.changeText(screen.getByLabelText("Amount (AED)"), "300")
+		expect(screen.getByText("Amount cannot be more than the balance due (AED 205.00)")).toBeOnTheScreen()
+		expect(screen.getByRole("button", { name: "Record payment" })).toBeDisabled()
+	})
+	it("never records twice when the server's answer is lost", async () => {
+		const onClose = jest.fn()
+		jest.mocked(paymentService.create).mockRejectedValue(noReply())
+		await show(<PaymentSheet invoice={makeInvoice()} onClose={onClose} />)
+		await press("Record payment · AED 205.00")
+		expect(await screen.findByText(/could not confirm whether this was saved/)).toBeOnTheScreen()
+		expect(screen.getByRole("button", { name: /^Record payment/ })).toBeDisabled()
+		jest.mocked(invoiceService.getById).mockResolvedValue(makeInvoice({ paid_amount: 205, status: "paid" }))
+		await press("Check the invoice")
+		await waitFor(() => expect(onClose).toHaveBeenCalled())
+		expect(paymentService.create).toHaveBeenCalledTimes(1)
+	})
+	it("can be recorded again once the check shows that nothing was saved", async () => {
+		jest.mocked(paymentService.create).mockRejectedValueOnce(noReply())
+		jest.mocked(invoiceService.getById).mockResolvedValue(makeInvoice())
+		await show(<PaymentSheet invoice={makeInvoice()} onClose={jest.fn()} />)
+		await press("Record payment · AED 205.00")
+		await screen.findByText(/could not confirm/)
+		await press("Check the invoice")
+		await waitFor(() => expect(screen.getByRole("button", { name: /^Record payment/ })).toBeEnabled())
+	})
+})
+
+describe("item editor", () => {
+	it("shows live amounts and refuses a third decimal", async () => {
+		const onSave = jest.fn()
+		await show(<ItemSheet isNew vatIncluded line={emptyLine(true)} onSave={onSave} onRemove={jest.fn()} onClose={jest.fn()} />)
+		await fireEvent.changeText(screen.getByLabelText("Description"), "Trip")
+		await fireEvent.changeText(screen.getByLabelText("Unit price (AED)"), "43.505")
+		await press("Add item")
+		expect(screen.getByText("At most 2 decimal places")).toBeOnTheScreen()
+		await fireEvent.changeText(screen.getByLabelText("Unit price (AED)"), "43.5")
+		expect(screen.getByText("AED 2.18")).toBeOnTheScreen()
+		await press("Make the amount negative")
+		await press("Add item")
+		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ description: "Trip", unit_price: "-43.5" }))
+	})
+})
+
+describe("invoice page", () => {
+	it("shows the invoice and only the actions that apply", async () => {
+		jest.mocked(invoiceService.getById).mockResolvedValue(makeInvoice({ status: "partial", paid_amount: 5 }))
+		await show(<InvoiceDetailScreen invoiceId={7} />)
+		expect(await screen.findByText("Partially paid")).toBeOnTheScreen()
+		await press("More actions")
+		expect(screen.queryByText("Edit invoice")).toBeNull()
+		expect(screen.getByText("Close invoice")).toBeOnTheScreen()
+		expect(screen.getByText("Cancel invoice")).toBeOnTheScreen()
+	})
+	it("asks before deleting", async () => {
+		jest.mocked(invoiceService.getById).mockResolvedValue(makeInvoice())
+		await show(<InvoiceDetailScreen invoiceId={7} />)
+		await screen.findByText("Unpaid")
+		await press("More actions")
+		await press("Delete")
+		expect(screen.getByText("Delete invoice INV-2026-0001? This cannot be undone.")).toBeOnTheScreen()
+		await press("Cancel")
+		expect(invoiceService.remove).not.toHaveBeenCalled()
+	})
+})
