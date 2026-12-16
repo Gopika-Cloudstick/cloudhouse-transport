@@ -1,0 +1,23 @@
+-- +migrate Up
+
+ALTER TABLE users
+	ADD COLUMN phone TEXT NOT NULL DEFAULT '',
+	ADD COLUMN address TEXT NOT NULL DEFAULT '',
+	ADD COLUMN city TEXT NOT NULL DEFAULT '',
+	ADD COLUMN postal_code TEXT NOT NULL DEFAULT '',
+	ADD COLUMN state TEXT NOT NULL DEFAULT '',
+	ADD COLUMN country TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX idx_users_role ON users(role);
+
+-- +migrate Down
+
+DROP INDEX IF EXISTS idx_users_role;
+
+ALTER TABLE users
+	DROP COLUMN IF EXISTS phone,
+	DROP COLUMN IF EXISTS address,
+	DROP COLUMN IF EXISTS city,
+	DROP COLUMN IF EXISTS postal_code,
+	DROP COLUMN IF EXISTS state,
+	DROP COLUMN IF EXISTS country;

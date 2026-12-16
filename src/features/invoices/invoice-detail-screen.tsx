@@ -3,7 +3,7 @@ import { useState } from "react"
 import { Pressable, View } from "react-native"
 
 import { PERMISSIONS } from "@/core/permissions"
-import { deleteInvoiceMessage, dueNote, invoiceActions } from "@/core/rules/invoice-rules"
+import { deleteInvoiceMessage, dueNote, invoiceActions, statusLabel } from "@/core/rules/invoice-rules"
 import { invoiceService } from "@/core/services/invoiceService"
 import type { Invoice } from "@/core/types/invoice-types"
 import { confirmAction } from "@/core/utils/confirm"
@@ -20,12 +20,13 @@ import { refreshAfter } from "@/hooks/query-client"
 import { leave } from "@/hooks/use-form-save"
 import { usePermission, useUserId } from "@/hooks/use-session"
 import { colors, fonts } from "@/theme/theme"
-import { Button, IconButton, Row } from "@/ui/controls"
+import { Button, IconButton, IconTile, Row } from "@/ui/controls"
+import { HeroAmount, HeroCard, HeroFigures, HeroPill } from "@/ui/hero"
 import { BackHeader, BottomBar, Card, DetailRow, Notice, Progress, QueryGate, Screen, ScrollPage, SectionHeader, StaleNotice } from "@/ui/layout"
 import { ActionSheet } from "@/ui/sheet"
 import { Txt } from "@/ui/text"
 import { EndInvoiceSheet } from "./end-invoice-sheet"
-import { InvoiceStatusPill } from "./invoice-row"
+import { statusTone } from "./invoice-row"
 import { ShareInvoiceSheet } from "./share-invoice-sheet"
 
 type OpenSheet = "" | "menu" | "pay" | "payments" | "cancel" | "close" | "share"
@@ -122,53 +123,44 @@ function InvoiceContent({ invoice, onPayments }: { invoice: Invoice; onPayments:
 	const company = invoice.customer.company || invoice.customer.name
 	const person = customerPersonName(invoice.customer)
 	const vehicle = invoice.vehicle
+	const total = formatAmount(invoice.total).split(".")
 	const period = invoice.period_from && invoice.period_to ? `${formatDate(invoice.period_from)} to ${formatDate(invoice.period_to)}` : ""
 	return (
 		<>
-			<Card hero>
+			<HeroCard>
 				<Row>
-					<InvoiceStatusPill invoice={invoice} large />
-					<Txt v="caption" color={note.bad ? colors.danger : colors.textMuted}>
+					<HeroPill label={statusLabel(invoice.status, invoice.is_overdue)} tone={statusTone(invoice.status, invoice.is_overdue)} />
+					<Txt v="caption" color={note.bad ? colors.onInkBad : colors.onInkMuted}>
 						{cancelled || closed || invoice.status === "paid" ? note.text : `Due ${formatDate(invoice.due_date)}`}
 					</Txt>
 				</Row>
-				<Txt v="muted" style={{ marginTop: 14 }}>
+				<Txt v="muted" color={colors.onInkMuted} style={{ marginTop: 18 }}>
 					Invoice total
 				</Txt>
-				<Txt v="amountXL" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={{ marginTop: 2, marginBottom: 14 }}>
-					{formatMoney(invoice.total)}
-				</Txt>
-				<Progress percent={paidPercent(invoice)} />
-				<Row style={{ marginTop: 12, alignItems: "flex-start" }}>
-					<View>
-						<Txt v="caption">Paid</Txt>
-						<Txt v="amount" color={colors.success} style={{ fontSize: 15, marginTop: 2 }}>
-							{formatMoney(invoice.paid_amount)}
-						</Txt>
-					</View>
-					{cancelled ? null : (
-						<View style={{ alignItems: "flex-end" }}>
-							<Txt v="caption">{closed ? "Written off" : "Balance"}</Txt>
-							<Txt v="amount" color={invoice.is_overdue ? colors.danger : colors.ink} style={{ fontSize: 15, marginTop: 2 }}>
-								{formatMoney(closed ? invoice.written_off : invoiceBalance(invoice))}
-							</Txt>
-						</View>
-					)}
-				</Row>
-			</Card>
+				<HeroAmount whole={total[0]} decimals={total[1]} label={formatMoney(invoice.total)} />
+				<View style={{ marginTop: 16 }}>
+					<Progress percent={paidPercent(invoice)} dark />
+				</View>
+				<HeroFigures
+					items={[
+						{ label: `Paid · ${paidPercent(invoice)}%`, value: formatMoney(invoice.paid_amount) },
+						...(cancelled ? [] : [{ label: closed ? "Written off" : "Balance", value: formatMoney(closed ? invoice.written_off : invoiceBalance(invoice)) }]),
+					]}
+				/>
+			</HeroCard>
 
 			{cancelled ? <Notice tone="neutral" icon="ban" text={`Cancelled${invoice.cancelled_at ? " on " + formatDate(invoice.cancelled_at) : ""}${invoice.cancel_reason ? ". Reason: " + invoice.cancel_reason : ""}`} /> : null}
 			{closed ? <Notice tone="neutral" icon="lock" text={`Closed${invoice.closed_at ? " on " + formatDate(invoice.closed_at) : ""}${invoice.close_note ? ". Note: " + invoice.close_note : ""}`} /> : null}
 
-			<Card style={{ flexDirection: "row", gap: 12 }}>
+			<Card style={{ flexDirection: "row", gap: 16 }}>
 				<Pressable accessibilityRole="link" accessibilityLabel={`Customer ${company}`} onPress={() => router.push(`/customers/${invoice.customer_id}`)} style={{ flex: 1 }}>
 					<Txt v="caption">Customer</Txt>
-					<Txt v="strong" color={colors.accent} style={{ marginTop: 2 }}>
+					<Txt v="strong" style={{ marginTop: 2, textDecorationLine: "underline" }}>
 						{company}
 					</Txt>
 					{person ? <Txt v="caption">{person}</Txt> : null}
 				</Pressable>
-				<View style={{ flex: 1 }}>
+				<View style={{ flex: 1, paddingLeft: 16, borderLeftWidth: 1, borderLeftColor: colors.line }}>
 					<Txt v="caption">Vehicle</Txt>
 					<Txt v="strong" style={{ marginTop: 2 }}>
 						{vehicle?.vehicle_number ?? "—"}
@@ -235,6 +227,7 @@ function InvoiceContent({ invoice, onPayments }: { invoice: Invoice; onPayments:
 					<Card padded={false}>
 						{payments.map((payment, index) => (
 							<View key={payment.id} accessible style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: index > 0 ? 1 : 0, borderTopColor: colors.line }}>
+								<IconTile icon="check" tone="success" round />
 								<View style={{ flex: 1 }}>
 									<Txt v="strong">{formatDate(payment.paid_on)}</Txt>
 									<Txt v="caption" style={{ marginTop: 2 }}>

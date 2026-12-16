@@ -14,9 +14,9 @@ type ButtonKind = "primary" | "outline" | "danger" | "dangerOutline" | "soft" | 
 const BUTTONS: Record<ButtonKind, { bg: string; pressed: string; fg: string; border?: string }> = {
 	primary: { bg: colors.accent, pressed: colors.accentPressed, fg: "#FFFFFF" },
 	outline: { bg: colors.card, pressed: colors.track, fg: colors.ink, border: colors.inputLine },
-	danger: { bg: colors.danger, pressed: "#8F1E18", fg: "#FFFFFF" },
-	dangerOutline: { bg: colors.card, pressed: colors.dangerSoft, fg: colors.danger, border: "#EBC2BF" },
-	soft: { bg: colors.accentSoft, pressed: "#D6E0FF", fg: colors.accent },
+	danger: { bg: colors.danger, pressed: colors.dangerPressed, fg: "#FFFFFF" },
+	dangerOutline: { bg: colors.card, pressed: colors.dangerSoft, fg: colors.danger, border: colors.dangerBorder },
+	soft: { bg: colors.accentSoft, pressed: colors.accentSoftPressed, fg: colors.accent },
 	plain: { bg: "transparent", pressed: colors.track, fg: colors.accent },
 }
 
@@ -87,7 +87,17 @@ export function IconButton({ icon, label, onPress, kind = "circle", disabled = f
 	)
 }
 
-export function Pill({ label, tone, large = false }: { label: string; tone: Tone; large?: boolean }) {
+export function Pill({ label, tone, large = false, dot = false }: { label: string; tone: Tone; large?: boolean; dot?: boolean }) {
+	if (dot) {
+		return (
+			<View style={styles.statusDot}>
+				<View style={[styles.statusMark, { backgroundColor: tones[tone].fg }]} />
+				<Txt v="tiny" color={tones[tone].fg} style={{ fontFamily: fonts.semibold, fontSize: 12 }}>
+					{label}
+				</Txt>
+			</View>
+		)
+	}
 	return (
 		<View style={[styles.pill, large && styles.pillLarge, { backgroundColor: tones[tone].bg }]}>
 			<Txt v="tiny" color={tones[tone].fg} style={{ fontFamily: fonts.semibold, fontSize: large ? 12 : 11 }}>
@@ -123,7 +133,7 @@ export function Chips<T extends string>({ options, value, onChange, label }: Cho
 						hitSlop={{ top: 4, bottom: 4 }}
 						style={[styles.chip, active && styles.chipActive]}
 					>
-						<Txt v="label" color={active ? "#FFFFFF" : colors.textLabel}>
+						<Txt v="label" color={active ? "#FFFFFF" : colors.chipText}>
 							{option.label}
 						</Txt>
 					</Pressable>
@@ -151,6 +161,25 @@ export function ChoiceChips<T extends string>({ options, value, onChange, label,
 	)
 }
 
+/** Choices as a two-column grid of tiles with an icon, as used for the payment mode. */
+export function TileChoices<T extends string>({ options, value, onChange, label, disabled, icons }: ChoiceProps<T> & { icons: Record<T, IconName> }) {
+	return (
+		<View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.tiles}>
+			{options.map((option) => {
+				const active = option.value === value
+				return (
+					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.tile, active && styles.tileActive]}>
+						<Icon name={icons[option.value]} size={20} strokeWidth={1.8} color={colors.ink} />
+						<Txt v="label" numberOfLines={1} style={{ flexShrink: 1 }}>
+							{option.label}
+						</Txt>
+					</Pressable>
+				)
+			})}
+		</View>
+	)
+}
+
 export function Segmented<T extends string>({ options, value, onChange, label, disabled }: ChoiceProps<T>) {
 	return (
 		<View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segmented}>
@@ -158,7 +187,7 @@ export function Segmented<T extends string>({ options, value, onChange, label, d
 				const active = option.value === value
 				return (
 					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.segment, active && styles.segmentActive]}>
-						<Txt v="strong" color={active ? colors.ink : colors.textMuted} numberOfLines={1}>
+						<Txt v="strong" color={active ? "#FFFFFF" : colors.textMuted} numberOfLines={1}>
 							{option.label}
 						</Txt>
 					</Pressable>
@@ -197,16 +226,16 @@ export function initials(name: string): string {
 export function Avatar({ name, dark = false }: { name: string; dark?: boolean }) {
 	return (
 		<View style={[styles.avatar, dark && styles.avatarDark]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-			<Txt v="label" color={dark ? "#FFFFFF" : colors.accent} style={{ fontFamily: fonts.bold }} maxFontSizeMultiplier={1.1}>
+			<Txt v="label" color={dark ? "#FFFFFF" : colors.ink} style={{ fontFamily: fonts.bold, fontSize: dark ? 13 : 12 }} maxFontSizeMultiplier={1.1}>
 				{initials(name)}
 			</Txt>
 		</View>
 	)
 }
 
-export function IconTile({ icon, tone, size = 40 }: { icon: IconName; tone: Tone; size?: number }) {
+export function IconTile({ icon, tone, size = 40, round = false }: { icon: IconName; tone: Tone; size?: number; round?: boolean }) {
 	return (
-		<View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: tones[tone].bg, alignItems: "center", justifyContent: "center" }}>
+		<View style={{ width: size, height: size, borderRadius: round ? size / 2 : size * 0.3, backgroundColor: tones[tone].bg, alignItems: "center", justifyContent: "center" }}>
 			<Icon name={icon} size={size > 34 ? 20 : 18} color={tones[tone].fg} />
 		</View>
 	)
@@ -232,25 +261,30 @@ const styles = StyleSheet.create({
 	icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
 	circle: { borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
 	grey: { borderRadius: 22, backgroundColor: colors.ground },
-	add: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.accent },
+	add: { width: 44, height: 44, borderRadius: radius.button, backgroundColor: colors.accent },
 	square: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
 	plain: {},
 	tall: { width: 56, height: 56, borderRadius: radius.button, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.inputLine },
 	dot: { position: "absolute", top: 10, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
+	statusDot: { flexDirection: "row", alignItems: "center", gap: 5 },
+	statusMark: { width: 6, height: 6, borderRadius: 3 },
 	pill: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill, alignSelf: "flex-start" },
 	pillLarge: { paddingHorizontal: 12, paddingVertical: 4 },
 	chipsRow: { marginHorizontal: -SCREEN_PADDING, flexGrow: 0 },
 	chips: { paddingHorizontal: SCREEN_PADDING, gap: 8 },
-	chip: { minHeight: 40, paddingHorizontal: 16, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.inputLine, backgroundColor: colors.card, justifyContent: "center" },
+	chip: { minHeight: 36, paddingHorizontal: 16, borderRadius: radius.chip, borderWidth: 1, borderColor: colors.inputLine, backgroundColor: colors.card, justifyContent: "center" },
 	chipActive: { backgroundColor: colors.ink, borderColor: colors.ink },
+	tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+	tile: { flexBasis: "47%", flexGrow: 1, minHeight: 52, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: radius.input, borderWidth: 1, borderColor: colors.inputLine, backgroundColor: colors.card },
+	tileActive: { borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.accentSoft },
 	choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 	choice: { minHeight: 44, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.inputLine, backgroundColor: colors.card, justifyContent: "center" },
 	choiceActive: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
-	segmented: { flexDirection: "row", backgroundColor: colors.track, borderRadius: 14, padding: 4 },
-	segment: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
-	segmentActive: { backgroundColor: colors.card, boxShadow: "0 1px 3px rgba(11,18,32,0.14)" },
+	segmented: { flexDirection: "row", gap: 6, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.card, padding: 6 },
+	segment: { flex: 1, minHeight: 44, borderRadius: 15, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
+	segmentActive: { backgroundColor: colors.ink },
 	switchRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.ground, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, minHeight: 56 },
-	avatar: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center" },
-	avatarDark: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ink },
+	avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.ground, alignItems: "center", justifyContent: "center" },
+	avatarDark: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.ink },
 	row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
 })

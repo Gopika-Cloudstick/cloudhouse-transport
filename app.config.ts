@@ -12,11 +12,14 @@ const APP_ID = "com.cloudhouse.transport"
 const config: ExpoConfig = {
 	name: isDevelopment ? "Cloudhouse (dev)" : "Cloudhouse Transport",
 	slug: "cloudhouse-transport",
+	owner: "cloudhouse-production",
 	version: "1.0.0",
 	platforms: ["ios", "android"],
 	scheme: "cloudhouse",
 	orientation: "default",
 	userInterfaceStyle: "light",
+	// draw the app under the status bar: otherwise a white strip shows above the dark sign-in header and the white icons vanish in it
+	androidStatusBar: { translucent: true, backgroundColor: "#00000000" },
 	icon: "./assets/icon.png",
 	ios: {
 		bundleIdentifier: isDevelopment ? APP_ID + ".dev" : APP_ID,
@@ -37,7 +40,7 @@ const config: ExpoConfig = {
 	plugins: [
 		"expo-router",
 		["expo-build-properties", { android: { usesCleartextTraffic: isDevelopment } }],
-		["expo-splash-screen", { image: "./assets/splash-icon.png", imageWidth: 150, backgroundColor: "#0B1220" }],
+		["expo-splash-screen", { image: "./assets/splash-icon.png", imageWidth: 150, backgroundColor: "#14123A" }],
 		"expo-secure-store",
 		"expo-font",
 		"expo-image",
@@ -48,7 +51,7 @@ const config: ExpoConfig = {
 		["react-native-share", { ios: ["whatsapp"], android: ["com.whatsapp", "com.whatsapp.w4b"] }],
 	],
 	experiments: { typedRoutes: false },
-	extra: { variant },
+	extra: { variant, eas: { projectId: "2af4430b-67bb-4603-b9c6-6736fc4a8eab" } },
 }
 
 export default config

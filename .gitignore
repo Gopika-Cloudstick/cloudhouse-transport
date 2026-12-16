@@ -40,3 +40,8 @@ yarn-error.*
 /ios
 /android
 .gradle-build.log
+
+# backend
+backend/.env
+backend/*.exe
+backend/*.log

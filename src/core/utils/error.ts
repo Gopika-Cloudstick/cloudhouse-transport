@@ -7,6 +7,7 @@ export function getErrorMessage(error: unknown): string {
 		const message = error.response?.data?.error
 		if (typeof message === "string" && message) return message
 		if (!error.response) return NO_CONNECTION
+		if (error.response.status >= 500) return "The server is not responding, please try again shortly"
 	}
 	return "Something went wrong, please try again"
 }

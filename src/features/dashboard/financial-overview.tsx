@@ -5,7 +5,6 @@ import type { DashboardExpenses } from "@/core/types/dashboard-types"
 import type { AmountRow, Expense } from "@/core/types/expense-types"
 import { formatDate, formatMoney, plural, todayInput } from "@/core/utils/format"
 import { PERIOD_OPTIONS } from "@/core/utils/period"
-import type { PeriodKey } from "@/core/utils/period"
 import { colors } from "@/theme/theme"
 import { DonutCard, PairedBars } from "@/ui/charts"
 import type { ShareRow } from "@/ui/charts"
@@ -13,19 +12,9 @@ import { Chips } from "@/ui/controls"
 import { DateField } from "@/ui/fields"
 import { Card, ListRow, SectionHeader } from "@/ui/layout"
 import { Txt } from "@/ui/text"
-import { EmptyRow, StatTile } from "./dashboard-summary"
+import { EmptyRow, StatTile } from "./dashboard-parts"
+import type { PeriodChoice } from "./dashboard-parts"
 import { CATEGORY_SLICES, categoryColor, modeColor } from "./palette"
-
-export interface PeriodChoice {
-	period: PeriodKey
-	from: string
-	to: string
-	setPeriod: (period: PeriodKey) => void
-	setFrom: (value: string) => void
-	setTo: (value: string) => void
-	/** The chosen period in words. */
-	label: string
-}
 
 /** The biggest categories, with the rest added up as "Other categories" so the ring stays readable. */
 function categoryRows(rows: AmountRow[]): ShareRow[] {
@@ -48,6 +37,7 @@ export function FinancialOverview({ expenses, choice }: { expenses: DashboardExp
 					Cash basis: money received minus money spent
 				</Txt>
 			</View>
+			<Txt v="caption">{`${choice.label} · ${plural(expenses.count, "expense")}`}</Txt>
 			<Chips label="Financial overview period" options={PERIOD_OPTIONS} value={choice.period} onChange={choice.setPeriod} />
 			{choice.period === "custom" ? (
 				<View style={styles.pair}>
@@ -60,25 +50,14 @@ export function FinancialOverview({ expenses, choice }: { expenses: DashboardExp
 				</View>
 			) : null}
 			<View style={styles.pair}>
-				<StatTile icon="expenses" tone="accent" label="Expenses" value={formatMoney(expenses.total)} note={`${choice.label} · ${plural(expenses.count, "expense")}`} />
-				<StatTile
-					icon="swap"
-					tone={expenses.net < 0 ? "danger" : "success"}
-					label="Net balance"
-					value={formatMoney(expenses.net)}
-					note={`Received ${formatMoney(expenses.received_in_period)} − expenses · ${choice.label}`}
-					bad={expenses.net < 0}
-				/>
-			</View>
-			<View style={styles.pair}>
-				<StatTile icon="clock" tone="neutral" label="Today's expenses" value={formatMoney(expenses.today)} note="Recorded for today" />
-				<StatTile icon="calendar" tone="neutral" label="This month" value={formatMoney(expenses.this_month)} note="Expenses this month so far" />
+				<StatTile label="Today's expenses" value={formatMoney(expenses.today)} note="Recorded for today" />
+				<StatTile label="This month" value={formatMoney(expenses.this_month)} note="Expenses this month so far" />
 			</View>
 			<PairedBars
 				title="Received vs expenses"
 				series={[
-					{ label: "Received", color: colors.accent },
-					{ label: "Expenses", color: colors.ink },
+					{ label: "Received", color: colors.ink },
+					{ label: "Expenses", color: colors.brandMagenta },
 				]}
 				months={(expenses.monthly ?? []).map((row) => ({ month: row.month, values: [row.received, row.expenses] }))}
 			/>

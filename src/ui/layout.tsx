@@ -65,8 +65,8 @@ export function DetailRow({ label, value, strong = false, color }: { label: stri
 export function Progress({ percent, dark = false }: { percent: number; dark?: boolean }) {
 	const width = Math.max(0, Math.min(100, percent))
 	return (
-		<View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: width }} style={[styles.track, { backgroundColor: dark ? "rgba(255,255,255,0.16)" : colors.line }]}>
-			<View style={{ width: `${width}%`, height: 8, borderRadius: 4, backgroundColor: dark ? colors.accentLight : colors.accent }} />
+		<View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: width }} style={[styles.track, { backgroundColor: dark ? colors.onInkFaint : colors.line }]}>
+			<View style={{ width: `${width}%`, height: 6, borderRadius: 3, backgroundColor: dark ? colors.accentLight : colors.accent }} />
 		</View>
 	)
 }
@@ -150,12 +150,17 @@ export function QueryGate({ query, notFound, children }: { query: QueryState; no
 	return <Loading />
 }
 
-export function TabTitle({ title, over, right }: { title: string; over?: string; right?: ReactNode }) {
+export function TabTitle({ title, over, note, right }: { title: string; over?: string; note?: string; right?: ReactNode }) {
 	return (
 		<View style={styles.tabTitle}>
 			<View style={{ flex: 1 }}>
 				{over ? <Txt v="muted">{over}</Txt> : null}
 				<Txt v="title">{title}</Txt>
+				{note ? (
+					<Txt v="muted" numberOfLines={1} style={{ marginTop: 2 }}>
+						{note}
+					</Txt>
+				) : null}
 			</View>
 			{right}
 		</View>
@@ -163,14 +168,21 @@ export function TabTitle({ title, over, right }: { title: string; over?: string;
 }
 
 /** Back button, centred title and one optional action. `onBack` replaces leaving the screen. */
-export function BackHeader({ title, right, onBack, icon = "back" }: { title: string; right?: ReactNode; onBack?: () => void; icon?: "back" | "close" }) {
+export function BackHeader({ title, over, right, onBack, icon = "back" }: { title: string; over?: string; right?: ReactNode; onBack?: () => void; icon?: "back" | "close" }) {
 	const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 	return (
 		<View style={styles.backHeader}>
 			<IconButton icon={icon} label={icon === "back" ? "Back" : "Close"} onPress={onBack ?? leave} />
-			<Txt v="header" align="center" numberOfLines={1} style={{ flex: 1 }}>
-				{title}
-			</Txt>
+			<View style={{ flex: 1 }}>
+				{over ? (
+					<Txt v="caption" align="center" numberOfLines={1}>
+						{over}
+					</Txt>
+				) : null}
+				<Txt v="header" align="center" numberOfLines={1}>
+					{title}
+				</Txt>
+			</View>
 			{right ?? <View style={{ width: 44 }} />}
 		</View>
 	)
@@ -303,7 +315,7 @@ const styles = StyleSheet.create({
 	divider: { borderTopWidth: 1, borderTopColor: colors.line },
 	sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 34, marginTop: 4, marginBottom: -4 },
 	detailRow: { flexDirection: "row", gap: 16, paddingVertical: 6, alignItems: "flex-start" },
-	track: { height: 8, borderRadius: 4, overflow: "hidden" },
+	track: { height: 6, borderRadius: 3, overflow: "hidden" },
 	notice: { flexDirection: "row", gap: 10, borderRadius: 16, padding: 14 },
 	stale: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.neutralSoft, borderRadius: 12, paddingHorizontal: 12, minHeight: 38 },
 	state: { alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 44, paddingHorizontal: 24 },

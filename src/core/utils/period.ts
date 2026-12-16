@@ -1,6 +1,6 @@
 import { addDays, todayInput } from "@/core/utils/format"
 
-export type PeriodKey = "all" | "today" | "this_week" | "this_month" | "last_month" | "this_year" | "custom"
+export type PeriodKey = "all" | "today" | "this_week" | "this_month" | "last_month" | "six_months" | "this_year" | "custom"
 
 export const PERIOD_OPTIONS: { value: PeriodKey; label: string }[] = [
 	{ value: "all", label: "All time" },
@@ -8,6 +8,7 @@ export const PERIOD_OPTIONS: { value: PeriodKey; label: string }[] = [
 	{ value: "this_week", label: "This week" },
 	{ value: "this_month", label: "This month" },
 	{ value: "last_month", label: "Last month" },
+	{ value: "six_months", label: "6 months" },
 	{ value: "this_year", label: "This year" },
 	{ value: "custom", label: "Custom range" },
 ]
@@ -39,6 +40,10 @@ export function periodRange(period: PeriodKey, customFrom = "", customTo = ""): 
 			const first = new Date(Date.UTC(year, month - 2, 1))
 			const last = new Date(Date.UTC(year, month - 1, 0))
 			return { from_date: first.toISOString().slice(0, 10), to_date: last.toISOString().slice(0, 10) }
+		}
+		case "six_months": {
+			const first = new Date(Date.UTC(year, month - 6, 1))
+			return { from_date: first.toISOString().slice(0, 10), to_date: today }
 		}
 		case "this_year":
 			return { from_date: `${year}-01-01`, to_date: today }

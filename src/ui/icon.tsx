@@ -49,6 +49,11 @@ const PATHS = {
 	ban: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM5.7 5.7l12.6 12.6",
 	user: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
 	swap: "M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3",
+	cash: "M3 7h18v10H3zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+	upi: "M7 3h10v18H7zM11 18h2",
+	card: "M3 6h18v12H3zM3 10h18",
+	paperclip: "M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.2 17.2a1.7 1.7 0 0 1-2.4-2.4L14.5 7",
+	trendUp: "M7 17L17 7M9 7h8v8",
 } as const
 
 export type IconName = keyof typeof PATHS

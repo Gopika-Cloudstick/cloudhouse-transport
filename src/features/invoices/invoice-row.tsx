@@ -14,11 +14,12 @@ import { Txt } from "@/ui/text"
 export function statusTone(status: InvoiceStatus, isOverdue: boolean): Tone {
 	if (isOverdue) return "danger"
 	if (status === "partial") return "warning"
+	if (status === "cancelled" || status === "closed") return "muted"
 	return status === "paid" ? "success" : "neutral"
 }
 
-export function InvoiceStatusPill({ invoice, large }: { invoice: Pick<Invoice, "status" | "is_overdue">; large?: boolean }) {
-	return <Pill large={large} label={statusLabel(invoice.status, invoice.is_overdue)} tone={statusTone(invoice.status, invoice.is_overdue)} />
+export function InvoiceStatusPill({ invoice, large, dot }: { invoice: Pick<Invoice, "status" | "is_overdue">; large?: boolean; dot?: boolean }) {
+	return <Pill large={large} dot={dot} label={statusLabel(invoice.status, invoice.is_overdue)} tone={statusTone(invoice.status, invoice.is_overdue)} />
 }
 
 interface Props {
@@ -52,7 +53,7 @@ export function InvoiceRow({ invoice, first, byNumber = false }: Props) {
 			</View>
 			<View style={{ alignItems: "flex-end", gap: 4 }}>
 				<Txt v="amountS">{formatMoney(invoice.total)}</Txt>
-				<InvoiceStatusPill invoice={invoice} />
+				<InvoiceStatusPill invoice={invoice} dot />
 			</View>
 		</ListRow>
 	)

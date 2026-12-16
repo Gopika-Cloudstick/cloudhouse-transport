@@ -12,10 +12,11 @@ import { useCategories, useExpenses, useExpenseSummary, useRefreshOnFocus } from
 import { useDebounce } from "@/hooks/use-debounce"
 import { useRemembered } from "@/hooks/use-remembered"
 import { usePermission } from "@/hooks/use-session"
-import { colors } from "@/theme/theme"
+import { colors, SHARE_BAR } from "@/theme/theme"
 import { Button, Chips, IconButton, Row, TextLink } from "@/ui/controls"
 import { DateField, SearchBox, SelectField } from "@/ui/fields"
-import { Card, ListPage, Screen, StateMessage, TabTitle } from "@/ui/layout"
+import { HeroAmount, HeroCard, HeroFigures } from "@/ui/hero"
+import { ListPage, Screen, StateMessage, TabTitle } from "@/ui/layout"
 import { Sheet } from "@/ui/sheet"
 import { Txt } from "@/ui/text"
 import { ExpenseCard } from "./expense-card"
@@ -66,6 +67,7 @@ export function ExpenseListScreen() {
 		<>
 			<TabTitle
 				title="Expenses"
+				note={canViewAll && summary.data ? `${plural(summary.data.count, "expense")} · ${periodLabel(period, range).toLowerCase()}` : undefined}
 				right={
 					<Row style={{ gap: 10 }}>
 						{canManageCategories ? <IconButton kind="square" icon="tag" label="Manage categories" onPress={() => router.push("/expenses/categories")} /> : null}
@@ -129,41 +131,61 @@ export function ExpenseListScreen() {
 	)
 }
 
-/** Totals for the current filters, plus today, this week and this month in Dubai time. */
+/** Totals for the current filters, how they split by category, and today and this week in Dubai time. */
 function SummaryCard({ summary, period }: { summary: ExpenseSummary | undefined; period: string }) {
-	const top = summary?.by_category?.[0]
-	const share = top && summary && summary.total > 0 ? `, ${Math.round((top.amount / summary.total) * 100)}%` : ""
-	const figures = [
-		{ label: "Today", value: summary ? formatAmount(summary.today) : "—" },
-		{ label: "This week", value: summary ? formatAmount(summary.this_week) : "—" },
-		{ label: "Top category", value: top?.label ?? "—" },
-	]
+	const categories = summary?.by_category ?? []
+	const total = summary?.total ?? 0
+	const shown = categories.slice(0, SHARE_BAR.length - 1)
+	const rest = categories.slice(shown.length).reduce((sum, row) => sum + row.amount, 0)
+	const slices = [...shown.map((row) => ({ key: row.key, label: row.label, amount: row.amount })), ...(rest > 0 ? [{ key: "other", label: "Other", amount: rest }] : [])]
+	const top = categories[0]
+	const [whole, decimals] = summary ? formatAmount(total).split(".") : ["—", ""]
+	const percent = (amount: number) => (total > 0 ? Math.round((amount / total) * 100) : 0)
 	return (
-		<Card hero style={{ paddingVertical: 18 }}>
-			<Txt v="muted">{summary ? `${period} · ${plural(summary.count, "expense")}` : period}</Txt>
-			<Txt v="amountXL" adjustsFontSizeToFit numberOfLines={1} style={{ marginTop: 4, fontSize: 30 }}>
-				{summary ? formatMoney(summary.total) : "—"}
-			</Txt>
-			<View style={styles.figures}>
-				{figures.map((figure) => (
-					<View key={figure.label} style={{ flex: 1 }}>
-						<Txt v="tiny">{figure.label}</Txt>
-						<Txt v="amountS" adjustsFontSizeToFit numberOfLines={1} style={{ marginTop: 2 }}>
-							{figure.value}
-						</Txt>
+		<HeroCard>
+			<Row>
+				<Txt v="muted" color={colors.onInkMuted} style={{ flexShrink: 1 }}>{`Total spent · ${period}`}</Txt>
+				{summary ? (
+					<Txt v="caption" color={colors.onInkMuted}>
+						{plural(summary.count, "expense")}
+					</Txt>
+				) : null}
+			</Row>
+			<HeroAmount whole={whole} decimals={decimals} label={summary ? formatMoney(total) : "Loading"} />
+			{slices.length > 0 && total > 0 ? (
+				<View accessible accessibilityLabel={`Spent by category: ${slices.map((slice) => `${slice.label} ${percent(slice.amount)}%`).join(", ")}`}>
+					<View style={styles.shareBar}>
+						{slices.map((slice, index) => (
+							<View key={slice.key} style={{ flex: slice.amount, backgroundColor: SHARE_BAR[index] }} />
+						))}
 					</View>
-				))}
-			</View>
-			{top ? (
-				<Txt v="caption" style={{ marginTop: 12 }}>
-					{`This month ${formatMoney(summary?.this_month ?? 0)} · Biggest category: ${top.label}, ${formatMoney(top.amount)}${share}`}
-				</Txt>
+					<View style={styles.legend}>
+						{slices.map((slice, index) => (
+							<View key={slice.key} style={styles.legendItem}>
+								<View style={[styles.legendMark, { backgroundColor: SHARE_BAR[index] }]} />
+								<Txt v="caption" color={colors.onInkText} numberOfLines={1} style={{ flexShrink: 1 }}>
+									{`${slice.label} ${percent(slice.amount)}%`}
+								</Txt>
+							</View>
+						))}
+					</View>
+				</View>
 			) : null}
-		</Card>
+			<HeroFigures
+				items={[
+					{ label: "Today", value: summary ? formatAmount(summary.today) : "—" },
+					{ label: "This week", value: summary ? formatAmount(summary.this_week) : "—" },
+					{ label: "Top category", value: top?.label ?? "—" },
+				]}
+			/>
+		</HeroCard>
 	)
 }
 
 const styles = StyleSheet.create({
 	search: { flexDirection: "row", gap: 10 },
-	figures: { flexDirection: "row", gap: 8, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line },
+	shareBar: { flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", gap: 2, marginTop: 18 },
+	legend: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4, marginTop: 10 },
+	legendItem: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 },
+	legendMark: { width: 8, height: 8, borderRadius: 2 },
 })

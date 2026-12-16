@@ -1,32 +1,46 @@
-// Values from design/DESIGN_SPEC.md. That file decides how the app looks.
+// Values from design/Cloudhouse-Transport-mobile-UI-v2.html (the logo palette); the older design/DESIGN_SPEC.md no longer applies.
 export const colors = {
-	ink: "#0B1220",
-	accent: "#2A4FE0",
-	accentPressed: "#2140BC",
-	accentSoft: "#E8EEFF",
-	accentLight: "#8FA8FF",
-	chartBilled: "#6F8CF0",
-	ground: "#F3F5F9",
+	ink: "#14123A",
+	accent: "#14123A",
+	accentPressed: "#2B2960",
+	accentSoft: "#F0F0F7",
+	accentSoftPressed: "#E2E2EE",
+	accentLight: "#FFFFFF",
+	chartBilled: "#D8D9E6",
+	ground: "#F5F5F9",
 	card: "#FFFFFF",
-	line: "#E4E8F0",
-	inputLine: "#D5DBE6",
-	inputBg: "#F7F8FB",
-	track: "#EEF1F8",
-	textMuted: "#5B6577",
-	textLabel: "#2E3748",
-	placeholder: "#6B7385",
-	onInkMuted: "#AEB8CF",
-	onInkText: "#C3CBDD",
-	switchOff: "#C9D0DE",
-	danger: "#B3261E",
-	dangerSoft: "#FDE7E5",
-	warning: "#8A5200",
-	warningSoft: "#FFF0D1",
-	success: "#0B6B43",
-	successSoft: "#E2F4EA",
-	neutral: "#3B4A66",
-	neutralSoft: "#E8ECF4",
-	backdrop: "rgba(11,18,32,0.55)",
+	line: "#ECECF2",
+	inputLine: "#E2E3EC",
+	inputBg: "#FFFFFF",
+	track: "#ECECF2",
+	textMuted: "#6B7085",
+	textLabel: "#14123A",
+	chipText: "#4A4E66",
+	placeholder: "#9A9DB0",
+	subtle: "#8A8EA3",
+	onInkMuted: "#B7B9D6",
+	onInkText: "#D6D7EA",
+	tabIdle: "#9EA1C4",
+	switchOff: "#D4D6E2",
+	danger: "#C62828",
+	dangerSoft: "#FDECEC",
+	dangerBorder: "#F2C4C4",
+	dangerPressed: "#9B1F1F",
+	warning: "#B26A00",
+	warningSoft: "#FFF3DC",
+	success: "#1B7F4F",
+	successSoft: "#E6F4EC",
+	neutral: "#6B7085",
+	neutralSoft: "#F1F1F6",
+	brandMagenta: "#E1107C",
+	brandViolet: "#4F52CA",
+	brandOrange: "#F3B122",
+	backdrop: "rgba(20,18,58,0.55)",
+	onInkWarn: "#F6C257",
+	onInkGood: "#6EE0A8",
+	onInkBad: "#FFB4AE",
+	onInkFaint: "rgba(255,255,255,0.14)",
+	onInkChip: "rgba(255,255,255,0.10)",
 } as const
 
 /** Inter for text, Space Grotesk (display) for titles and amounts. */
@@ -40,18 +54,22 @@ export const fonts = {
 	displayBold: "SpaceGrotesk_700Bold",
 } as const
 
-export const radius = { card: 20, hero: 24, sheet: 28, input: 14, button: 16, pill: 999 } as const
+export const radius = { card: 20, hero: 24, sheet: 28, input: 14, button: 14, chip: 18, pill: 999 } as const
 
 export const SCREEN_PADDING = 20
 /** Content stays readable on tablets and in landscape. */
 export const MAX_WIDTH = 720
 
-export type Tone = "danger" | "warning" | "success" | "neutral" | "accent"
+export type Tone = "danger" | "warning" | "success" | "neutral" | "muted" | "accent"
 
 export const tones: Record<Tone, { fg: string; bg: string }> = {
 	danger: { fg: colors.danger, bg: colors.dangerSoft },
 	warning: { fg: colors.warning, bg: colors.warningSoft },
 	success: { fg: colors.success, bg: colors.successSoft },
 	neutral: { fg: colors.neutral, bg: colors.neutralSoft },
+	muted: { fg: colors.subtle, bg: colors.neutralSoft },
 	accent: { fg: colors.accent, bg: colors.accentSoft },
 }
+
+/** The share bar on the dark expenses card; the first slice is the biggest category. */
+export const SHARE_BAR = ["#FFFFFF", "#8F92E0", "#5B5FE0", "#3E4196", "rgba(255,255,255,0.22)"] as const

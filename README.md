@@ -11,7 +11,7 @@ Android and iOS app for the Billing App. It uses the same backend, accounts and 
 You need Node.js 22 or newer and Android Studio (or a Mac with Xcode for iOS). For a quick look in Expo Go, use `npx expo start --go`: sharing then always opens the phone's share menu, and nothing is kept for offline reading.
 
 1. `npm ci`
-2. Copy `.env.example` to `.env.local` and set `EXPO_PUBLIC_API_URL`. Start the backend.
+2. Copy `.env.example` to `.env.local` and set `EXPO_PUBLIC_API_URL`. Start the backend: copy `backend/.env.example` to `backend/.env`, fill it in, create the Postgres database, then run `go run .` in `backend/` (port 8095).
 3. `npx expo run:android` builds and opens the app. Later, `npx expo start --dev-client` is enough.
 
 On Windows, the path to the project and to the Android SDK must be short and without spaces, otherwise the native build fails. `subst X: "<parent folder>"` gives a short path: build from `X:\cloudhouse-transport`. Do not map the project folder itself to the drive; Expo cannot find a project at the root of a drive.

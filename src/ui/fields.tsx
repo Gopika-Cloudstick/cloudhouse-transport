@@ -329,7 +329,7 @@ const styles = StyleSheet.create({
 	box: { flexDirection: "row", alignItems: "center", minHeight: 52, borderWidth: 1, borderColor: colors.inputLine, borderRadius: radius.input, backgroundColor: colors.inputBg, paddingRight: 4 },
 	boxLarge: { minHeight: 56, backgroundColor: colors.card },
 	boxMulti: { alignItems: "flex-start" },
-	boxFocused: { borderColor: colors.accent, backgroundColor: colors.card, boxShadow: "0 0 0 1px #2A4FE0" },
+	boxFocused: { borderColor: colors.accent, backgroundColor: colors.card, boxShadow: `0 0 0 1px ${colors.accent}` },
 	boxError: { borderColor: colors.danger },
 	boxOff: { backgroundColor: colors.ground, borderColor: colors.line },
 	input: { flex: 1, minHeight: 50, paddingVertical: 0, paddingHorizontal: 16, fontFamily: fonts.regular, fontSize: 16, color: colors.ink },

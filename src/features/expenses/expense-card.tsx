@@ -3,9 +3,9 @@ import { StyleSheet, View } from "react-native"
 
 import type { Expense } from "@/core/types/expense-types"
 import { formatDate, formatMoney, plural } from "@/core/utils/format"
-import type { Tone } from "@/theme/theme"
+import { colors, type Tone } from "@/theme/theme"
 import { IconTile } from "@/ui/controls"
-import type { IconName } from "@/ui/icon"
+import { Icon, type IconName } from "@/ui/icon"
 import { PressCard } from "@/ui/layout"
 import { Txt } from "@/ui/text"
 
@@ -53,9 +53,12 @@ export function ExpenseCard({ expense, showCreator }: { expense: Expense; showCr
 			</View>
 			<View style={{ alignItems: "flex-end" }}>
 				<Txt v="amountS">{formatMoney(expense.amount)}</Txt>
-				<Txt v="caption" style={styles.line}>
-					{expense.attachment_count > 0 ? plural(expense.attachment_count, "file") : "No files"}
-				</Txt>
+				{expense.attachment_count > 0 ? (
+					<View style={styles.files}>
+						<Icon name="paperclip" size={13} color={colors.subtle} />
+						<Txt v="caption">{plural(expense.attachment_count, "file")}</Txt>
+					</View>
+				) : null}
 			</View>
 		</PressCard>
 	)
@@ -64,4 +67,5 @@ export function ExpenseCard({ expense, showCreator }: { expense: Expense; showCr
 const styles = StyleSheet.create({
 	card: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
 	line: { marginTop: 2 },
+	files: { flexDirection: "row", alignItems: "center", gap: 3, marginTop: 4 },
 })
