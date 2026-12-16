@@ -61,7 +61,7 @@ export function ToastHost() {
 		<View style={[styles.toastArea, { top: insets.top + 10 }]} pointerEvents="box-none">
 			<Animated.View key={toast.id} entering={FadeIn.duration(160)} exiting={FadeOut.duration(160)}>
 				<Pressable onPress={() => setToast(null)} accessibilityRole="alert" style={styles.toast}>
-					<Icon name={bad ? "alert" : "check"} size={18} color={bad ? "#FFB4AE" : "#8FE3B8"} />
+					<Icon name={bad ? "alert" : "check"} size={18} color={bad ? colors.onInkBad : colors.onInkGood} />
 					<Txt v="strong" color="#FFFFFF" style={{ flexShrink: 1, lineHeight: 20 }}>
 						{toast.text}
 					</Txt>

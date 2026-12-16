@@ -1,19 +1,19 @@
 import { router } from "expo-router"
-import { View } from "react-native"
+import { StyleSheet, View } from "react-native"
 
 import { PERMISSIONS } from "@/core/permissions"
 import { dueNote, STATUS_FILTERS, statusLabel } from "@/core/rules/invoice-rules"
 import type { Invoice } from "@/core/types/invoice-types"
-import { formatDate, formatMoney } from "@/core/utils/format"
-import { invoiceBalance } from "@/core/utils/invoice-balance"
+import { formatDate, formatMoney, plural } from "@/core/utils/format"
+import { invoiceBalance, paidPercent } from "@/core/utils/invoice-balance"
 import { useInvoices, useRefreshOnFocus } from "@/hooks/queries"
 import { useDebounce } from "@/hooks/use-debounce"
 import { useRemembered } from "@/hooks/use-remembered"
 import { usePermission } from "@/hooks/use-session"
 import { colors, fonts } from "@/theme/theme"
-import { Chips, IconButton, Row } from "@/ui/controls"
+import { Avatar, Chips, IconButton } from "@/ui/controls"
 import { SearchBox } from "@/ui/fields"
-import { ListPage, PressCard, Screen, StateMessage, TabTitle } from "@/ui/layout"
+import { ListPage, PressCard, Progress, Screen, StateMessage, TabTitle } from "@/ui/layout"
 import { Txt } from "@/ui/text"
 import { InvoiceStatusPill } from "./invoice-row"
 
@@ -30,7 +30,7 @@ export function InvoiceListScreen() {
 				list={list}
 				header={
 					<>
-						<TabTitle title="Invoices" right={mayCreate ? <IconButton kind="add" icon="plus" label="New invoice" onPress={() => router.push("/invoices/new")} /> : undefined} />
+						<TabTitle title="Invoices" note={list.total > 0 ? plural(list.total, "invoice") : undefined} right={mayCreate ? <IconButton kind="add" icon="plus" label="New invoice" onPress={() => router.push("/invoices/new")} /> : undefined} />
 						<SearchBox value={search} onChange={setSearch} placeholder="Search invoice, customer or vehicle" />
 						<Chips label="Filter by status" options={STATUS_FILTERS} value={status} onChange={setStatus} />
 					</>
@@ -54,43 +54,54 @@ export function InvoiceListScreen() {
 	)
 }
 
-function InvoiceCard({ invoice }: { invoice: Invoice }) {
-	const locked = invoice.status === "cancelled" || invoice.status === "closed"
-	const balance = invoiceBalance(invoice)
+function progressNote(invoice: Invoice): { text: string; bad: boolean } {
 	const note = dueNote(invoice)
+	if (invoice.status === "cancelled" || invoice.status === "closed") return { text: note.text, bad: false }
+	if (invoice.status === "paid") return { text: "Paid in full", bad: false }
+	if (note.bad) return note
+	const due = `Due ${formatDate(invoice.due_date)}`
+	return { text: invoice.status === "partial" ? `${paidPercent(invoice)}% paid · ${due}` : due, bad: false }
+}
+
+function InvoiceCard({ invoice }: { invoice: Invoice }) {
+	const balance = invoiceBalance(invoice)
+	const locked = invoice.status === "cancelled" || invoice.status === "closed"
 	const company = invoice.customer.company || invoice.customer.name
-	const contact = invoice.customer.company && invoice.customer.name !== invoice.customer.company ? invoice.customer.name : ""
-	const balanceColor = locked ? colors.textMuted : balance <= 0 ? colors.success : invoice.is_overdue ? colors.danger : colors.ink
-	const balanceText = locked ? "—" : formatMoney(balance)
+	const progress = progressNote(invoice)
 	return (
 		<PressCard
-			label={`Invoice ${invoice.invoice_number}, ${company}, ${statusLabel(invoice.status, invoice.is_overdue)}, total ${formatMoney(invoice.total)}, balance ${locked ? "none" : balanceText}, ${note.text}`}
+			label={`Invoice ${invoice.invoice_number}, ${company}, ${statusLabel(invoice.status, invoice.is_overdue)}, total ${formatMoney(invoice.total)}, balance ${locked ? "none" : formatMoney(balance)}, ${progress.text}`}
 			onPress={() => router.push(`/invoices/${invoice.id}`)}
+			style={{ paddingHorizontal: 14 }}
 		>
-			<Row>
-				<Txt v="label" style={{ fontFamily: fonts.bold, flexShrink: 1 }} numberOfLines={1}>
-					{invoice.invoice_number}
-				</Txt>
-				<InvoiceStatusPill invoice={invoice} />
-			</Row>
-			<Txt v="name" numberOfLines={1} style={{ marginTop: 6 }}>
-				{company}
-			</Txt>
-			<Txt v="caption" numberOfLines={1} style={{ marginTop: 2 }}>
-				{[contact, invoice.vehicle?.vehicle_number, "Issued " + formatDate(invoice.issue_date)].filter(Boolean).join(" · ")}
-			</Txt>
-			<Txt v="caption" color={note.bad ? colors.danger : colors.textMuted} style={note.bad ? { fontFamily: fonts.semibold } : undefined}>
-				{locked || invoice.status === "paid" ? note.text : `Due ${formatDate(invoice.due_date)} · ${note.text}`}
-			</Txt>
-			<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 12, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.line }}>
-				<Txt v="amount">{formatMoney(invoice.total)}</Txt>
-				<Txt v="caption">
-					Balance{" "}
-					<Txt v="caption" color={balanceColor} style={{ fontFamily: fonts.bold }}>
-						{balanceText}
+			<View style={styles.top}>
+				<Avatar name={company} />
+				<View style={{ flex: 1 }}>
+					<Txt v="strong" numberOfLines={1}>
+						{company}
 					</Txt>
+					<Txt v="caption" numberOfLines={1} style={{ marginTop: 2 }}>
+						{[invoice.invoice_number, invoice.vehicle?.vehicle_number].filter(Boolean).join(" · ")}
+					</Txt>
+				</View>
+				<View style={{ alignItems: "flex-end", gap: 4 }}>
+					<Txt v="amountS">{formatMoney(invoice.total)}</Txt>
+					<InvoiceStatusPill invoice={invoice} dot />
+				</View>
+			</View>
+			<View style={styles.bottom}>
+				<View style={{ flex: 1 }}>
+					<Progress percent={locked ? 0 : paidPercent(invoice)} />
+				</View>
+				<Txt v="caption" color={progress.bad ? colors.danger : colors.textMuted} style={progress.bad ? { fontFamily: fonts.semibold } : undefined}>
+					{progress.text}
 				</Txt>
 			</View>
 		</PressCard>
 	)
 }
+
+const styles = StyleSheet.create({
+	top: { flexDirection: "row", alignItems: "center", gap: 12 },
+	bottom: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12 },
+})

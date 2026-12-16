@@ -27,7 +27,8 @@ export default function RootLayout() {
 	const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, SpaceGrotesk_500Medium, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold })
 	return (
 		<GestureHandlerRootView style={{ flex: 1 }}>
-			<KeyboardProvider>
+			{/* draw under the status and navigation bars: otherwise Android leaves white strips above and below the screen */}
+			<KeyboardProvider statusBarTranslucent navigationBarTranslucent>
 				<Provider store={store}>
 					<QueryClientProvider client={queryClient}>
 						<App fontsReady={fontsLoaded || fontError !== null} />

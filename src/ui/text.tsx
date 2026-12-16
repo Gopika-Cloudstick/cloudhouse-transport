@@ -4,11 +4,11 @@ import type { TextProps, TextStyle } from "react-native"
 import { colors, fonts } from "@/theme/theme"
 
 const styles = StyleSheet.create({
-	title: { fontFamily: fonts.displayBold, fontSize: 26, letterSpacing: -0.5, color: colors.ink },
+	title: { fontFamily: fonts.displayBold, fontSize: 30, letterSpacing: -0.6, color: colors.ink },
 	sheetTitle: { fontFamily: fonts.displayBold, fontSize: 20, letterSpacing: -0.2, color: colors.ink },
 	header: { fontFamily: fonts.display, fontSize: 17, color: colors.ink },
-	section: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
-	hero: { fontFamily: fonts.display, fontSize: 36, letterSpacing: -0.7, color: colors.ink },
+	section: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
+	hero: { fontFamily: fonts.display, fontSize: 42, lineHeight: 48, letterSpacing: -0.8, color: colors.ink },
 	amountXL: { fontFamily: fonts.display, fontSize: 32, letterSpacing: -0.6, color: colors.ink },
 	amountL: { fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.2, color: colors.ink },
 	amount: { fontFamily: fonts.display, fontSize: 16, color: colors.ink },

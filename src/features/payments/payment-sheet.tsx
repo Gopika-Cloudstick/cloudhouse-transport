@@ -21,19 +21,21 @@ import { refreshAfter } from "@/hooks/query-client"
 import { useSave } from "@/hooks/use-form-save"
 import { usePermission, useUserId } from "@/hooks/use-session"
 import { colors } from "@/theme/theme"
-import { Button, ChoiceChips, Segmented, SwitchRow } from "@/ui/controls"
+import { Button, Segmented, SwitchRow, TileChoices } from "@/ui/controls"
 import { DateField, Field, NumberField, TextField } from "@/ui/fields"
+import { HeroAmount, HeroCard } from "@/ui/hero"
 import { Icon } from "@/ui/icon"
+import type { IconName } from "@/ui/icon"
 import { Notice } from "@/ui/layout"
 import { Sheet } from "@/ui/sheet"
 import { Txt } from "@/ui/text"
-import { SummaryBox } from "./summary-box"
 
 const TYPES: { value: PaymentType; label: string }[] = [
 	{ value: "full", label: "Full payment" },
 	{ value: "partial", label: "Partial payment" },
 ]
 const MODES = PAYMENT_MODES.map((mode) => ({ value: mode, label: mode }))
+const MODE_ICONS: Record<PaymentMode, IconName> = { Cash: "cash", UPI: "upi", Card: "card", "Bank Transfer": "bank" }
 
 export function PaymentSheet({ invoice, onClose }: { invoice: Invoice; onClose: () => void }) {
 	const userId = useUserId()
@@ -108,13 +110,15 @@ export function PaymentSheet({ invoice, onClose }: { invoice: Invoice; onClose: 
 			<Txt v="muted" numberOfLines={1} style={{ marginTop: -10 }}>
 				{`${invoice.invoice_number} · ${customerLabel(invoice.customer)}`}
 			</Txt>
-			<SummaryBox
-				items={[
-					{ label: "Total", value: formatAmount(invoice.total) },
-					{ label: "Paid", value: formatAmount(start.paid) },
-					{ label: "Balance", value: formatAmount(balance), strong: true },
-				]}
-			/>
+			<HeroCard>
+				<Txt v="muted" color={colors.onInkMuted}>
+					Balance due
+				</Txt>
+				<HeroAmount size="large" whole={formatAmount(balance).split(".")[0]} decimals={formatAmount(balance).split(".")[1]} label={formatMoney(balance)} />
+				<Txt v="caption" color={colors.onInkMuted} style={{ marginTop: 12 }}>
+					{`Total ${formatAmount(invoice.total)} · Paid ${formatAmount(start.paid)}`}
+				</Txt>
+			</HeroCard>
 			<Segmented
 				label="Payment type"
 				options={TYPES}
@@ -160,7 +164,7 @@ export function PaymentSheet({ invoice, onClose }: { invoice: Invoice; onClose: 
 				</Txt>
 			</View>
 			<Field label="Payment mode">
-				<ChoiceChips label="Payment mode" options={MODES} value={mode} onChange={setMode} disabled={locked} />
+				<TileChoices label="Payment mode" options={MODES} icons={MODE_ICONS} value={mode} onChange={setMode} disabled={locked} />
 			</Field>
 			{hasBank ? <BankField value={bankName} onChange={setBankName} disabled={locked} /> : null}
 			<DateField

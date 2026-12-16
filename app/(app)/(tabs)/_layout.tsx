@@ -14,7 +14,7 @@ export default function TabsLayout() {
 	return (
 		<Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.ground } }}>
 			<Tabs.Protected guard={dashboard}>
-				<Tabs.Screen name="index" options={{ title: "Dashboard" }} />
+				<Tabs.Screen name="index" options={{ title: "Home" }} />
 			</Tabs.Protected>
 			<Tabs.Protected guard={customers}>
 				<Tabs.Screen name="customers" options={{ title: "Customers" }} />
