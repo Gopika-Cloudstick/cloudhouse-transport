@@ -1,7 +1,7 @@
 import * as Crypto from "expo-crypto"
 import * as SecureStore from "expo-secure-store"
-import { createMMKV } from "react-native-mmkv"
-import type { MMKV } from "react-native-mmkv"
+import { createMMKV } from "@/native/mmkv"
+import type { MMKV } from "@/native/mmkv"
 
 // Business data kept for offline reading. It is encrypted, and the key is in the phone's secure storage.
 

@@ -37,12 +37,12 @@ export function ExpenseCard({ expense, showCreator }: { expense: Expense; showCr
 	return (
 		<PressCard onPress={() => router.push(`/expenses/${expense.id}`)} label={`${expense.description}, ${expense.category_name}, ${formatMoney(expense.amount)}, ${formatDate(expense.expense_date)}`} style={styles.card}>
 			<IconTile icon={look.icon} tone={look.tone} />
-			<View style={{ flex: 1 }}>
+			<View style={styles.main}>
 				<Txt v="strong" numberOfLines={1}>
 					{expense.description}
 				</Txt>
-				<Txt v="caption" style={styles.line}>{`${expense.category_name} · ${formatDate(expense.expense_date)}`}</Txt>
-				<Txt v="caption" style={styles.line}>
+				<Txt v="caption" numberOfLines={1} style={styles.line}>{`${expense.category_name} · ${formatDate(expense.expense_date)}`}</Txt>
+				<Txt v="caption" numberOfLines={1} style={styles.line}>
 					{[expense.mode, expense.bank_name, creator && `by ${creator}`].filter(Boolean).join(" · ")}
 				</Txt>
 				{extra ? (
@@ -51,7 +51,7 @@ export function ExpenseCard({ expense, showCreator }: { expense: Expense; showCr
 					</Txt>
 				) : null}
 			</View>
-			<View style={{ alignItems: "flex-end" }}>
+			<View style={styles.right}>
 				<Txt v="amountS">{formatMoney(expense.amount)}</Txt>
 				{expense.attachment_count > 0 ? (
 					<View style={styles.files}>
@@ -65,7 +65,9 @@ export function ExpenseCard({ expense, showCreator }: { expense: Expense; showCr
 }
 
 const styles = StyleSheet.create({
-	card: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
+	card: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+	main: { flex: 1, minWidth: 0 },
+	right: { alignItems: "flex-end", flexShrink: 0 },
 	line: { marginTop: 2 },
 	files: { flexDirection: "row", alignItems: "center", gap: 3, marginTop: 4 },
 })

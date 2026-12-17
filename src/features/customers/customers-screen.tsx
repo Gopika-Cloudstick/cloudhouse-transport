@@ -35,12 +35,11 @@ export function CustomersScreen() {
 	const filtered = search !== "" || isActive !== ""
 
 	return (
-		<Screen>
+		<Screen header={<TabTitle title="Customers" right={canCreate ? <IconButton kind="add" icon="plus" label="Add customer" onPress={add} /> : undefined} />}>
 			<ListPage
 				list={list}
 				header={
 					<>
-						<TabTitle title="Customers" right={canCreate ? <IconButton kind="add" icon="plus" label="Add customer" onPress={add} /> : undefined} />
 						<SearchBox value={search} onChange={setSearch} placeholder="Search customers" />
 						<Chips label="Filter by status" options={ACTIVE_OPTIONS} value={isActive} onChange={setIsActive} />
 					</>
@@ -64,7 +63,7 @@ function CustomerCard({ customer, hasMenu, onMenu }: { customer: Customer; hasMe
 			<PressCard onPress={() => router.push(`/customers/${customer.id}`)} label={[title, person, contact, customer.is_active ? "Active" : "Inactive", `Outstanding ${outstanding || "none"}`].filter(Boolean).join(", ")}>
 				<View style={[styles.top, hasMenu && { paddingRight: 36 }]}>
 					<Avatar name={title} />
-					<View style={{ flex: 1 }}>
+					<View style={styles.main}>
 						<Txt v="name" numberOfLines={1}>
 							{title}
 						</Txt>
@@ -76,12 +75,12 @@ function CustomerCard({ customer, hasMenu, onMenu }: { customer: Customer; hasMe
 					</View>
 				</View>
 				{contact ? (
-					<Txt v="caption" numberOfLines={1} style={{ marginTop: 10 }}>
+					<Txt v="caption" numberOfLines={1} style={[styles.indent, { marginTop: 10 }]}>
 						{contact}
 					</Txt>
 				) : null}
 				{details ? (
-					<Txt v="caption" numberOfLines={1} style={{ marginTop: 2 }}>
+					<Txt v="caption" numberOfLines={1} style={[styles.indent, { marginTop: 2 }]}>
 						{details}
 					</Txt>
 				) : null}
@@ -103,6 +102,9 @@ function CustomerCard({ customer, hasMenu, onMenu }: { customer: Customer; hasMe
 
 const styles = StyleSheet.create({
 	top: { flexDirection: "row", alignItems: "center", gap: 12 },
+	main: { flex: 1, minWidth: 0 },
+	// lines under the name start where the name starts: avatar width 40 plus the 12 gap
+	indent: { marginLeft: 52 },
 	bottom: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.line },
 	menu: { position: "absolute", top: 11, right: 6 },
 })

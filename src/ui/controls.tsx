@@ -1,6 +1,8 @@
 import { useRef } from "react"
 import type { ComponentRef, ReactNode } from "react"
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native"
+import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native"
+// the gesture-handler ScrollView, so a sideways drag on the chips scrolls them instead of swiping the page behind
+import { ScrollView } from "react-native-gesture-handler"
 import type { StyleProp, ViewStyle } from "react-native"
 
 import { colors, fonts, radius, SCREEN_PADDING, tones } from "@/theme/theme"

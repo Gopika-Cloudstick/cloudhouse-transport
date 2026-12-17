@@ -6,7 +6,20 @@ process.env.EXPO_PUBLIC_API_URL = "http://test.local/api/v1"
 jest.mock("react-native-reanimated", () => {
 	const { View } = require("react-native")
 	const effect = new Proxy({}, { get: () => () => effect })
-	return { __esModule: true, default: { View }, FadeIn: effect, FadeInDown: effect, FadeOut: effect, SlideInDown: effect, useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: (style: () => unknown) => style(), withTiming: (value: unknown) => value }
+	return {
+		__esModule: true,
+		default: { View, createAnimatedComponent: (component: unknown) => component },
+		FadeIn: effect,
+		FadeInDown: effect,
+		FadeOut: effect,
+		SlideInDown: effect,
+		useSharedValue: (value: unknown) => {
+			const shared = { value, get: () => shared.value, set: (next: unknown) => void (shared.value = next) }
+			return shared
+		},
+		useAnimatedStyle: (style: () => unknown) => style(),
+		withTiming: (value: unknown) => value,
+	}
 })
 jest.mock("react-native-keyboard-controller", () => require("react-native-keyboard-controller/jest"))
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: ({ children }: { children: unknown }) => children, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }))
@@ -31,7 +44,13 @@ jest.mock("react-native-mmkv", () => {
 		createMMKV: ({ id }: { id: string }) => {
 			const data = stores.get(id) ?? new Map<string, unknown>()
 			stores.set(id, data)
-			return { getString: (key: string) => data.get(key), getBoolean: (key: string) => data.get(key), set: (key: string, value: unknown) => void data.set(key, value), remove: (key: string) => data.delete(key), clearAll: () => data.clear() }
+			return {
+				getString: (key: string) => data.get(key),
+				getBoolean: (key: string) => data.get(key),
+				set: (key: string, value: unknown) => void data.set(key, value),
+				remove: (key: string) => data.delete(key),
+				clearAll: () => data.clear(),
+			}
 		},
 	}
 })

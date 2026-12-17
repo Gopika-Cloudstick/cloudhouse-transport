@@ -1,1 +1,3 @@
-export { SettingsScreen as default } from "@/features/settings/settings-screen"
+export default function Page() {
+	return null
+}

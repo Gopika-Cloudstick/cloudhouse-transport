@@ -60,11 +60,8 @@ export function SettingsScreen() {
 	const mayCategories = usePermission(PERMISSIONS.expenseCategoryManage)
 	if (!user) return null
 	return (
-		<Screen>
+		<Screen header={<TabTitle title="Settings" />}>
 			<ScrollPage>
-				<View style={{ marginTop: 8 }}>
-					<TabTitle title="Settings" />
-				</View>
 				<Card style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
 					<Avatar name={user.name || user.email} dark />
 					<View style={{ flex: 1 }}>

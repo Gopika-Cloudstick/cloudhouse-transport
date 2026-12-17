@@ -8,7 +8,7 @@ Android and iOS app for the Billing App. It uses the same backend, accounts and 
 
 ## Run it
 
-You need Node.js 22 or newer and Android Studio (or a Mac with Xcode for iOS). For a quick look in Expo Go, use `npx expo start --go`: sharing then always opens the phone's share menu, and nothing is kept for offline reading.
+You need Node.js 22 or newer and Android Studio (or a Mac with Xcode for iOS). To open it in Expo Go, run `npm start` (it runs `expo start --go`) and scan the QR code; for a development build use `npm run dev-client`. In Expo Go sharing then always opens the phone's share menu, and nothing is kept for offline reading.
 
 1. `npm ci`
 2. Copy `.env.example` to `.env.local` and set `EXPO_PUBLIC_API_URL`. Start the backend: copy `backend/.env.example` to `backend/.env`, fill it in, create the Postgres database, then run `go run .` in `backend/` (port 8095).

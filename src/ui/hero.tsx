@@ -4,11 +4,17 @@ import type { StyleProp, ViewStyle } from "react-native"
 
 import { colors, fonts, radius } from "@/theme/theme"
 import type { Tone } from "@/theme/theme"
+import { Glow } from "./gradient"
 import { Txt } from "./text"
 
 /** The dark panel at the top of a screen. */
 export function HeroCard({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-	return <View style={[styles.hero, style]}>{children}</View>
+	return (
+		<View style={[styles.hero, style]}>
+			<Glow base={colors.ink} />
+			{children}
+		</View>
+	)
 }
 
 /** Amount on a dark card: small currency, large figure, smaller decimals. */
@@ -71,7 +77,7 @@ export function HeroFigures({ items }: { items: { label: string; value: string }
 }
 
 const styles = StyleSheet.create({
-	hero: { backgroundColor: colors.ink, borderRadius: radius.hero, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 20 },
+	hero: { backgroundColor: colors.ink, borderRadius: radius.hero, overflow: "hidden", paddingHorizontal: 20, paddingTop: 18, paddingBottom: 20 },
 	amountRow: { flexDirection: "row", alignItems: "baseline", gap: 6, marginTop: 4 },
 	whole: { flexShrink: 1 },
 	currency: { fontFamily: fonts.displayMedium, fontSize: 16, lineHeight: 22, letterSpacing: 0 },

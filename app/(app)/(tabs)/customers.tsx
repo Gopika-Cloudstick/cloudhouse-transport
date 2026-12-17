@@ -1,1 +1,3 @@
-export { CustomersScreen as default } from "@/features/customers/customers-screen"
+export default function Page() {
+	return null
+}

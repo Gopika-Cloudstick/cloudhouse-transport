@@ -7,6 +7,8 @@ export function getErrorMessage(error: unknown): string {
 		const message = error.response?.data?.error
 		if (typeof message === "string" && message) return message
 		if (!error.response) return NO_CONNECTION
+		// an HTML page instead of the API's JSON: a tunnel or proxy answered, not our server
+		if (typeof error.response.data === "string" && error.response.data.trimStart().startsWith("<")) return "Cannot reach the server, please check the server address"
 		if (error.response.status >= 500) return "The server is not responding, please try again shortly"
 	}
 	return "Something went wrong, please try again"

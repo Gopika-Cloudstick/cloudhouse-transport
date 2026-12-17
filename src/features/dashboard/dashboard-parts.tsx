@@ -1,7 +1,7 @@
-import { StyleSheet, View } from "react-native"
+import { Pressable, StyleSheet, View } from "react-native"
 
 import type { PeriodKey } from "@/core/utils/period"
-import { colors, radius } from "@/theme/theme"
+import { colors } from "@/theme/theme"
 import { Txt } from "@/ui/text"
 
 export interface PeriodChoice {
@@ -15,24 +15,25 @@ export interface PeriodChoice {
 	label: string
 }
 
-interface StatTileProps {
+export interface TabItem<T extends string> {
+	value: T
 	label: string
-	value: string
-	note: string
-	/** Shows the amount in red, for a negative balance or an overdue amount. */
-	bad?: boolean
 }
 
-export function StatTile({ label, value, note, bad = false }: StatTileProps) {
+/** Pill switch between a few short lists. */
+export function TabSwitch<T extends string>({ tabs, value, onChange }: { tabs: TabItem<T>[]; value: T; onChange: (value: T) => void }) {
 	return (
-		<View accessible accessibilityLabel={`${label}, ${value}. ${note}`} style={styles.tile}>
-			<Txt v="caption">{label}</Txt>
-			<Txt v="amountL" numberOfLines={1} adjustsFontSizeToFit color={bad ? colors.danger : colors.ink} style={styles.value}>
-				{value}
-			</Txt>
-			<Txt v="caption" color={colors.subtle} numberOfLines={2}>
-				{note}
-			</Txt>
+		<View accessibilityRole="tablist" style={styles.tabs}>
+			{tabs.map((tab) => {
+				const active = tab.value === value
+				return (
+					<Pressable key={tab.value} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => onChange(tab.value)} style={[styles.tab, active && styles.tabActive]}>
+												<Txt v="label" color={active ? "#FFFFFF" : colors.subtle}>
+							{tab.label}
+						</Txt>
+					</Pressable>
+				)
+			})}
 		</View>
 	)
 }
@@ -46,6 +47,7 @@ export function EmptyRow({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
-	tile: { flexBasis: "47%", flexGrow: 1, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.card, padding: 16 },
-	value: { marginTop: 4, marginBottom: 2 },
+	tabs: { flexDirection: "row", backgroundColor: colors.inputBg, borderRadius: 22, padding: 4 },
+	tab: { flex: 1, minHeight: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+	tabActive: { backgroundColor: colors.ink },
 })
