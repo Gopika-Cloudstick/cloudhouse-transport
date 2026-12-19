@@ -25,12 +25,19 @@ export function InvoiceListScreen() {
 	useRefreshOnFocus(list.query)
 	const filtered = search !== "" || status !== ""
 	return (
-		<Screen>
+		<Screen
+			header={
+				<TabTitle
+					title="Invoices"
+					note={list.total > 0 ? plural(list.total, "invoice") : undefined}
+					right={mayCreate ? <IconButton kind="add" icon="plus" label="New invoice" onPress={() => router.push("/invoices/new")} /> : undefined}
+				/>
+			}
+		>
 			<ListPage
 				list={list}
 				header={
 					<>
-						<TabTitle title="Invoices" note={list.total > 0 ? plural(list.total, "invoice") : undefined} right={mayCreate ? <IconButton kind="add" icon="plus" label="New invoice" onPress={() => router.push("/invoices/new")} /> : undefined} />
 						<SearchBox value={search} onChange={setSearch} placeholder="Search invoice, customer or vehicle" />
 						<Chips label="Filter by status" options={STATUS_FILTERS} value={status} onChange={setStatus} />
 					</>
@@ -72,11 +79,10 @@ function InvoiceCard({ invoice }: { invoice: Invoice }) {
 		<PressCard
 			label={`Invoice ${invoice.invoice_number}, ${company}, ${statusLabel(invoice.status, invoice.is_overdue)}, total ${formatMoney(invoice.total)}, balance ${locked ? "none" : formatMoney(balance)}, ${progress.text}`}
 			onPress={() => router.push(`/invoices/${invoice.id}`)}
-			style={{ paddingHorizontal: 14 }}
 		>
 			<View style={styles.top}>
 				<Avatar name={company} />
-				<View style={{ flex: 1 }}>
+				<View style={styles.main}>
 					<Txt v="strong" numberOfLines={1}>
 						{company}
 					</Txt>
@@ -84,16 +90,16 @@ function InvoiceCard({ invoice }: { invoice: Invoice }) {
 						{[invoice.invoice_number, invoice.vehicle?.vehicle_number].filter(Boolean).join(" · ")}
 					</Txt>
 				</View>
-				<View style={{ alignItems: "flex-end", gap: 4 }}>
+				<View style={styles.right}>
 					<Txt v="amountS">{formatMoney(invoice.total)}</Txt>
 					<InvoiceStatusPill invoice={invoice} dot />
 				</View>
 			</View>
 			<View style={styles.bottom}>
-				<View style={{ flex: 1 }}>
+				<View style={styles.bar}>
 					<Progress percent={locked ? 0 : paidPercent(invoice)} />
 				</View>
-				<Txt v="caption" color={progress.bad ? colors.danger : colors.textMuted} style={progress.bad ? { fontFamily: fonts.semibold } : undefined}>
+				<Txt v="caption" numberOfLines={1} color={progress.bad ? colors.danger : colors.textMuted} style={[styles.note, progress.bad && { fontFamily: fonts.semibold }]}>
 					{progress.text}
 				</Txt>
 			</View>
@@ -103,5 +109,9 @@ function InvoiceCard({ invoice }: { invoice: Invoice }) {
 
 const styles = StyleSheet.create({
 	top: { flexDirection: "row", alignItems: "center", gap: 12 },
-	bottom: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12 },
+	main: { flex: 1, minWidth: 0 },
+	right: { alignItems: "flex-end", gap: 4, flexShrink: 0 },
+	bottom: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 12 },
+	bar: { flex: 1, minWidth: 48 },
+	note: { flexShrink: 1, textAlign: "right" },
 })

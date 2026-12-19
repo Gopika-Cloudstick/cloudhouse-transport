@@ -1,1 +1,3 @@
-export { InvoiceListScreen as default } from "@/features/invoices/invoice-list-screen"
+export default function Page() {
+	return null
+}

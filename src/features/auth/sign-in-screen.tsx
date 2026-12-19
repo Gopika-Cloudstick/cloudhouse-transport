@@ -76,7 +76,15 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	return (
 		<View style={styles.page}>
 			<Backdrop />
-			<KeyboardAwareScrollView bottomOffset={90} bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+			<KeyboardAwareScrollView
+				showsVerticalScrollIndicator={false}
+				showsHorizontalScrollIndicator={false}
+				style={styles.scroll}
+				bottomOffset={24}
+				bounces={false}
+				keyboardShouldPersistTaps="handled"
+				contentContainerStyle={styles.content}
+			>
 				<View style={[styles.width, styles.head, { paddingTop: insets.top + 44 }]}>
 					<View style={styles.logoTile}>
 						<Image source={require("../../../assets/logo.png")} style={styles.logo} contentFit="contain" accessibilityLabel="Cloudhouse Transport logo" />
@@ -156,9 +164,10 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 
 const styles = StyleSheet.create({
 	page: { flex: 1, backgroundColor: colors.ink, overflow: "hidden" },
+	scroll: { flex: 1 },
 	content: { flexGrow: 1 },
 	width: { width: "100%", maxWidth: 520, alignSelf: "center" },
-	head: { paddingHorizontal: 28, paddingBottom: 36 },
+	head: { paddingHorizontal: 24, paddingBottom: 36 },
 	logoTile: { width: 84, height: 64, borderRadius: 20, backgroundColor: colors.accentLight, alignItems: "center", justifyContent: "center" },
 	logo: { width: 64, height: 31 },
 	name: { fontFamily: fonts.display, fontSize: 38, lineHeight: 42, letterSpacing: -0.8, marginTop: 28 },

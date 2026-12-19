@@ -2,7 +2,7 @@ import { Asset } from "expo-asset"
 import { Directory, File } from "expo-file-system"
 import * as Print from "expo-print"
 import { Platform } from "react-native"
-import Share from "react-native-share"
+import Share from "@/native/share"
 
 import type { Invoice } from "@/core/types/invoice-types"
 import type { CompanyDetails } from "@/core/types/setting-types"

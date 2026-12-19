@@ -1,5 +1,5 @@
 import { router } from "expo-router"
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { ReactElement, ReactNode } from "react"
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native"
 import type { StyleProp, ViewStyle } from "react-native"
@@ -8,8 +8,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { getErrorMessage, httpStatus } from "@/core/utils/error"
 import { useOnline } from "@/hooks/use-online"
-import { colors, MAX_WIDTH, radius, SCREEN_PADDING } from "@/theme/theme"
+import { colors, MAX_WIDTH, radius, SCREEN_PADDING, TAB_HEADER_HEIGHT, TOP_FADE_HEIGHT } from "@/theme/theme"
 import { Button, IconButton, TextLink } from "./controls"
+import { TopFade } from "./gradient"
+import { ScrollContext, useScrollReport, useTabPage } from "./tab-page"
 import { Icon } from "./icon"
 import type { IconName } from "./icon"
 import { Txt } from "./text"
@@ -72,7 +74,13 @@ export function Progress({ percent, dark = false }: { percent: number; dark?: bo
 }
 
 export function Notice({ text, tone = "warning", icon = "alert", children }: { text: string; tone?: "warning" | "danger" | "neutral" | "accent" | "success"; icon?: IconName; children?: ReactNode }) {
-	const look = { warning: [colors.warning, colors.warningSoft], danger: [colors.danger, colors.dangerSoft], neutral: [colors.neutral, colors.neutralSoft], accent: [colors.accent, colors.accentSoft], success: [colors.success, colors.successSoft] }[tone]
+	const look = {
+		warning: [colors.warning, colors.warningSoft],
+		danger: [colors.danger, colors.dangerSoft],
+		neutral: [colors.neutral, colors.neutralSoft],
+		accent: [colors.accent, colors.accentSoft],
+		success: [colors.success, colors.successSoft],
+	}[tone]
 	return (
 		<View accessibilityRole="alert" style={[styles.notice, { backgroundColor: look[1] }]}>
 			<Icon name={icon} size={18} color={look[0]} />
@@ -172,7 +180,9 @@ export function BackHeader({ title, over, right, onBack, icon = "back" }: { titl
 	const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 	return (
 		<View style={styles.backHeader}>
-			<IconButton icon={icon} label={icon === "back" ? "Back" : "Close"} onPress={onBack ?? leave} />
+			<View style={styles.backSlot}>
+				<IconButton icon={icon} label={icon === "back" ? "Back" : "Close"} onPress={onBack ?? leave} />
+			</View>
 			<View style={{ flex: 1 }}>
 				{over ? (
 					<Txt v="caption" align="center" numberOfLines={1}>
@@ -183,7 +193,7 @@ export function BackHeader({ title, over, right, onBack, icon = "back" }: { titl
 					{title}
 				</Txt>
 			</View>
-			{right ?? <View style={{ width: 44 }} />}
+			<View style={[styles.backSlot, { alignItems: "flex-end" }]}>{right}</View>
 		</View>
 	)
 }
@@ -191,13 +201,34 @@ export function BackHeader({ title, over, right, onBack, icon = "back" }: { titl
 /** Background, top safe area and the width limit for tablets. */
 export function Screen({ children, header }: { children: ReactNode; header?: ReactNode }) {
 	const insets = useSafeAreaInsets()
+	const tabPage = useTabPage()
+	// inside a tab page the shell draws the header (fixed, cross-fading), the top inset and the fade; the page is only its body
+	useEffect(() => {
+		tabPage?.publish(header ?? null)
+	})
+	// the scrolling view inside reports how far it has scrolled; nothing here needs it now, the fade is always on
+	const report = useMemo(() => tabPage?.scroll ?? (() => {}), [tabPage])
+	if (tabPage) {
+		return (
+			<ScrollContext.Provider value={report}>
+				<View style={styles.screen}>
+					<View style={styles.width}>{children}</View>
+				</View>
+			</ScrollContext.Provider>
+		)
+	}
 	return (
-		<View style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
-			<View style={styles.width}>
-				{header}
-				{children}
+		<ScrollContext.Provider value={report}>
+			<View style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
+				<View style={styles.width}>
+					{header}
+					<View style={{ flex: 1 }}>
+						{children}
+						{header ? <TopFade color={colors.ground} /> : null}
+					</View>
+				</View>
 			</View>
-		</View>
+		</ScrollContext.Provider>
 	)
 }
 
@@ -221,8 +252,17 @@ function useManualRefresh(refresh?: () => Promise<unknown>) {
 export function ScrollPage({ children, refresh }: { children: ReactNode; refresh?: () => Promise<unknown> }) {
 	const insets = useSafeAreaInsets()
 	const control = useManualRefresh(refresh)
+	const report = useScrollReport()
 	return (
-		<ScrollView refreshControl={control} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 24 }]}>
+		<ScrollView
+			showsVerticalScrollIndicator={false}
+			showsHorizontalScrollIndicator={false}
+			refreshControl={control}
+			onScroll={(event) => report(event.nativeEvent.contentOffset.y)}
+			scrollEventThrottle={16}
+			keyboardShouldPersistTaps="handled"
+			contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 24 }]}
+		>
 			{children}
 		</ScrollView>
 	)
@@ -245,9 +285,19 @@ interface FormPageProps {
 /** A form with its Save button always in reach, above the keyboard. Children are spaced 16 apart. */
 export function FormPage({ title, onBack, children, footer, right }: FormPageProps) {
 	const insets = useSafeAreaInsets()
+	const report = useScrollReport()
 	return (
 		<Screen header={<BackHeader title={title} icon="close" onBack={onBack} right={right} />}>
-			<KeyboardAwareScrollView bottomOffset={110} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={styles.form}>
+			<KeyboardAwareScrollView
+				showsVerticalScrollIndicator={false}
+				showsHorizontalScrollIndicator={false}
+				bottomOffset={110}
+				onScroll={(event) => report(event.nativeEvent.contentOffset.y)}
+				scrollEventThrottle={16}
+				keyboardShouldPersistTaps="handled"
+				style={{ flex: 1 }}
+				contentContainerStyle={styles.form}
+			>
 				{children}
 			</KeyboardAwareScrollView>
 			<KeyboardStickyView offset={{ closed: 0, opened: Math.max(insets.bottom, 12) - 12 }}>
@@ -274,8 +324,13 @@ interface ListPageProps<T> {
 export function ListPage<T extends { id: number }>({ header, list, renderRow, empty, gap = 10, refresh }: ListPageProps<T>) {
 	const { query, rows, total } = list
 	const control = useManualRefresh(refresh ?? query.refetch)
+	const report = useScrollReport()
 	return (
 		<FlatList
+			showsVerticalScrollIndicator={false}
+			showsHorizontalScrollIndicator={false}
+			onScroll={(event) => report(event.nativeEvent.contentOffset.y)}
+			scrollEventThrottle={16}
 			data={rows}
 			keyExtractor={(row) => String(row.id)}
 			renderItem={({ item }) => renderRow(item)}
@@ -320,13 +375,15 @@ const styles = StyleSheet.create({
 	stale: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.neutralSoft, borderRadius: 12, paddingHorizontal: 12, minHeight: 38 },
 	state: { alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 44, paddingHorizontal: 24 },
 	stateIcon: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center", marginBottom: 6 },
-	tabTitle: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 48 },
-	backHeader: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: SCREEN_PADDING, paddingTop: 10, paddingBottom: 10 },
+	tabTitle: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, height: TAB_HEADER_HEIGHT, paddingHorizontal: SCREEN_PADDING },
+	backHeader: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 72, paddingHorizontal: SCREEN_PADDING, paddingVertical: 10 },
+	// both ends are the same width, so the title stays centred whatever the right side holds
+	backSlot: { width: 44, minHeight: 44, justifyContent: "center" },
 	screen: { flex: 1, backgroundColor: colors.ground },
 	width: { flex: 1, width: "100%", maxWidth: MAX_WIDTH, alignSelf: "center" },
-	page: { paddingHorizontal: SCREEN_PADDING, paddingTop: 6, gap: 12 },
+	page: { paddingHorizontal: SCREEN_PADDING, paddingTop: TOP_FADE_HEIGHT, gap: 12 },
 	form: { paddingHorizontal: SCREEN_PADDING, paddingTop: 6, paddingBottom: 24, gap: 16 },
 	bottomBar: { flexDirection: "row", gap: 10, backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: SCREEN_PADDING, paddingTop: 12 },
-	listPage: { paddingHorizontal: SCREEN_PADDING, paddingTop: 14, paddingBottom: 28 },
+	listPage: { paddingHorizontal: SCREEN_PADDING, paddingTop: TOP_FADE_HEIGHT, paddingBottom: 28 },
 	listHeader: { gap: 12, marginBottom: 10 },
 })

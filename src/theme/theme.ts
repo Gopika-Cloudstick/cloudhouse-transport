@@ -34,7 +34,7 @@ export const colors = {
 	neutralSoft: "#F1F1F6",
 	brandMagenta: "#E1107C",
 	brandViolet: "#4F52CA",
-	brandOrange: "#F3B122",
+	brandOrange: "#F3A21E",
 	backdrop: "rgba(20,18,58,0.55)",
 	onInkWarn: "#F6C257",
 	onInkGood: "#6EE0A8",
@@ -42,6 +42,17 @@ export const colors = {
 	onInkFaint: "rgba(255,255,255,0.14)",
 	onInkChip: "rgba(255,255,255,0.10)",
 } as const
+
+export type GradientKind = "brand" | "safe"
+
+/**
+ * The logo gradient. "brand" runs violet, magenta, amber and is for thin things (progress, active pills, buttons).
+ * "safe" stops at magenta so white text stays readable on it. Amber never sits behind white text.
+ */
+export const gradients: Record<GradientKind, { colors: string[]; locations: number[]; diagonal: boolean }> = {
+	brand: { colors: [colors.brandViolet, colors.brandMagenta, colors.brandOrange], locations: [0, 0.58, 1], diagonal: false },
+	safe: { colors: [colors.brandViolet, "#B8108F", colors.brandMagenta], locations: [0, 0.55, 1], diagonal: true },
+}
 
 /** Inter for text, Space Grotesk (display) for titles and amounts. */
 export const fonts = {
@@ -57,6 +68,12 @@ export const fonts = {
 export const radius = { card: 20, hero: 24, sheet: 28, input: 14, button: 14, chip: 18, pill: 999 } as const
 
 export const SCREEN_PADDING = 20
+/** Every tab page's header is this tall, so the shell can keep one fixed header area and cross-fade the headers inside it. */
+export const TAB_HEADER_HEIGHT = 64
+/** The logo strip above the tab headers. It belongs to the shell, so it never moves or fades between pages. */
+export const TAB_LOGO_HEIGHT = 48
+/** The soft fade under a fixed header. Pages leave this much room under the header, so at rest nothing sits in the fade and it only shows on content that has scrolled up into it. */
+export const TOP_FADE_HEIGHT = 16
 /** Content stays readable on tablets and in landscape. */
 export const MAX_WIDTH = 720
 

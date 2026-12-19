@@ -3,7 +3,7 @@ import type { File } from "expo-file-system"
 import * as MailComposer from "expo-mail-composer"
 import { useEffect, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
-import Share, { Social } from "react-native-share"
+import Share, { Social } from "@/native/share"
 
 import type { Invoice } from "@/core/types/invoice-types"
 import type { Setting } from "@/core/types/setting-types"

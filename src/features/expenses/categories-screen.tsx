@@ -113,7 +113,13 @@ export function CategoriesScreen() {
 
 	return (
 		<Screen header={<BackHeader title="Expense categories" />}>
-			<KeyboardAwareScrollView bottomOffset={96} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 24 }]}>
+			<KeyboardAwareScrollView
+				showsVerticalScrollIndicator={false}
+				showsHorizontalScrollIndicator={false}
+				bottomOffset={96}
+				keyboardShouldPersistTaps="handled"
+				contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 24 }]}
+			>
 				<Txt v="muted">Categories that can be chosen when recording an expense. A category that is already used cannot be deleted; switch it off to hide it from new expenses (existing expenses keep it).</Txt>
 				<Card style={{ gap: 12 }}>
 					<TextField
@@ -145,7 +151,14 @@ export function CategoriesScreen() {
 												<Txt v="strong">{category.name}</Txt>
 												<Txt v="caption">{plural(category.expense_count, "expense") + (category.is_active ? "" : " · Inactive")}</Txt>
 											</View>
-											<Pressable accessibilityRole="switch" accessibilityLabel={`${category.name} active`} accessibilityState={{ checked: category.is_active, disabled: busy }} disabled={busy} onPress={() => void toggle(category)} style={styles.switch}>
+											<Pressable
+												accessibilityRole="switch"
+												accessibilityLabel={`${category.name} active`}
+												accessibilityState={{ checked: category.is_active, disabled: busy }}
+												disabled={busy}
+												onPress={() => void toggle(category)}
+												style={styles.switch}
+											>
 												<View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
 													<Switch value={category.is_active} trackColor={{ false: colors.switchOff, true: colors.accent }} thumbColor="#FFFFFF" ios_backgroundColor={colors.switchOff} />
 												</View>

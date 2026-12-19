@@ -1,3 +1,3 @@
-import { DashboardScreen } from "@/features/dashboard/dashboard-screen"
-
-export default DashboardScreen
+export default function Page() {
+	return null
+}

@@ -52,7 +52,10 @@ export function ExpenseListScreen() {
 		if (gone) setCategoryId("")
 	}, [gone, setCategoryId])
 
-	const categoryOptions = [{ value: "", label: "All categories" }, ...(categories.data ?? []).map((category) => ({ value: String(category.id), label: category.is_active ? category.name : `${category.name} (inactive)` }))]
+	const categoryOptions = [
+		{ value: "", label: "All categories" },
+		...(categories.data ?? []).map((category) => ({ value: String(category.id), label: category.is_active ? category.name : `${category.name} (inactive)` })),
+	]
 	const chosen = [categoryId && categoryOptions.find((option) => option.value === categoryId)?.label, mode, period === "custom" && periodLabel(period, range)].filter(Boolean)
 	const hasFilters = Boolean(search || categoryId || mode || period !== DEFAULT_PERIOD)
 	const clearFilters = () => {
@@ -65,16 +68,6 @@ export function ExpenseListScreen() {
 
 	const header = (
 		<>
-			<TabTitle
-				title="Expenses"
-				note={canViewAll && summary.data ? `${plural(summary.data.count, "expense")} · ${periodLabel(period, range).toLowerCase()}` : undefined}
-				right={
-					<Row style={{ gap: 10 }}>
-						{canManageCategories ? <IconButton kind="square" icon="tag" label="Manage categories" onPress={() => router.push("/expenses/categories")} /> : null}
-						{canCreate ? <IconButton kind="add" icon="plus" label="Add expense" onPress={() => router.push("/expenses/new")} /> : null}
-					</Row>
-				}
-			/>
 			{canViewAll ? <SummaryCard summary={summary.data} period={periodLabel(period, range)} /> : <Txt v="muted">You are seeing the expenses you recorded.</Txt>}
 			<View style={styles.search}>
 				<View style={{ flex: 1 }}>
@@ -100,12 +93,24 @@ export function ExpenseListScreen() {
 		</>
 	)
 
+	const title = (
+		<TabTitle
+			title="Expenses"
+			note={canViewAll && summary.data ? `${plural(summary.data.count, "expense")} · ${periodLabel(period, range).toLowerCase()}` : undefined}
+			right={
+				<Row style={{ gap: 10 }}>
+					{canManageCategories ? <IconButton kind="square" icon="tag" label="Manage categories" onPress={() => router.push("/expenses/categories")} /> : null}
+					{canCreate ? <IconButton kind="add" icon="plus" label="Add expense" onPress={() => router.push("/expenses/new")} /> : null}
+				</Row>
+			}
+		/>
+	)
+
 	return (
-		<Screen>
+		<Screen header={title}>
 			<ListPage
 				header={header}
 				list={list}
-				gap={8}
 				refresh={() => Promise.all([list.query.refetch(), canViewAll ? summary.refetch() : undefined, categories.refetch()])}
 				renderRow={(expense) => <ExpenseCard expense={expense} showCreator={canViewAll} />}
 				empty={<StateMessage icon="expenses" text={hasFilters ? "No expenses match these filters" : canCreate ? "No expenses yet. Tap + to record one." : "No expenses yet"} />}

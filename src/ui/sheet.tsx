@@ -54,7 +54,14 @@ export function SheetFrame({ title, onClose, children, locked = false }: FramePr
 export function Sheet({ children, ...frame }: FrameProps) {
 	return (
 		<SheetFrame {...frame}>
-			<KeyboardAwareScrollView bottomOffset={96} keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={styles.content}>
+			<KeyboardAwareScrollView
+				showsVerticalScrollIndicator={false}
+				showsHorizontalScrollIndicator={false}
+				bottomOffset={96}
+				keyboardShouldPersistTaps="handled"
+				style={styles.scroll}
+				contentContainerStyle={styles.content}
+			>
 				{children}
 			</KeyboardAwareScrollView>
 		</SheetFrame>
@@ -76,6 +83,8 @@ export function ListSheet<T>({ title, onClose, data, renderItem, keyOf, header, 
 		<SheetFrame title={title} onClose={onClose}>
 			{header ? <View style={styles.listHead}>{header}</View> : null}
 			<FlatList
+				showsVerticalScrollIndicator={false}
+				showsHorizontalScrollIndicator={false}
 				data={data}
 				keyExtractor={keyOf}
 				renderItem={renderItem}
