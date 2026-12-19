@@ -1,7 +1,7 @@
 import { Image } from "expo-image"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import type { ComponentRef } from "react"
-import { Keyboard, Platform, StyleSheet, TextInput, View } from "react-native"
+import { Keyboard, StyleSheet, TextInput, View } from "react-native"
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg"
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -56,17 +56,6 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	const [error, setError] = useState("")
 	const [busy, setBusy] = useState(false)
 	const passwordInput = useRef<ComponentRef<typeof TextInput>>(null)
-	const [typing, setTyping] = useState(false)
-
-	// the header stays in place; only its tagline and chips make room while the keyboard is open
-	useEffect(() => {
-		const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setTyping(true))
-		const hide = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () => setTyping(false))
-		return () => {
-			show.remove()
-			hide.remove()
-		}
-	}, [])
 
 	const submit = async () => {
 		if (busy) return
@@ -87,38 +76,36 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	return (
 		<View style={styles.page}>
 			<Backdrop />
-			<View style={[styles.width, styles.head, { paddingTop: insets.top + (typing ? 12 : 44) }]}>
-				<View style={styles.logoTile}>
-					<Image source={require("../../../assets/logo.png")} style={styles.logo} contentFit="contain" accessibilityLabel="Cloudhouse Transport logo" />
-				</View>
-				<Txt accessibilityRole="header" maxFontSizeMultiplier={1.2} color={colors.accentLight} style={[styles.name, typing && { marginTop: 12 }]}>
-					{typing ? "Billing, made effortless." : "Billing, made\neffortless."}
-				</Txt>
-				{typing ? null : (
-					<Txt color={colors.onInkMuted} style={styles.tagline}>
-						Invoices, payments and expenses for your transport business, in one place.
-					</Txt>
-				)}
-				<View style={[styles.features, typing && { display: "none" }]}>
-					{FEATURES.map((feature) => (
-						<View key={feature.label} style={styles.feature}>
-							<Icon name={feature.icon} size={14} color={colors.onInkText} />
-							<Txt v="caption" color={colors.onInkText}>
-								{feature.label}
-							</Txt>
-						</View>
-					))}
-				</View>
-			</View>
 			<KeyboardAwareScrollView
 				showsVerticalScrollIndicator={false}
 				showsHorizontalScrollIndicator={false}
 				style={styles.scroll}
-				bottomOffset={90}
+				bottomOffset={24}
 				bounces={false}
 				keyboardShouldPersistTaps="handled"
 				contentContainerStyle={styles.content}
 			>
+				<View style={[styles.width, styles.head, { paddingTop: insets.top + 44 }]}>
+					<View style={styles.logoTile}>
+						<Image source={require("../../../assets/logo.png")} style={styles.logo} contentFit="contain" accessibilityLabel="Cloudhouse Transport logo" />
+					</View>
+					<Txt accessibilityRole="header" maxFontSizeMultiplier={1.2} color={colors.accentLight} style={styles.name}>
+						{"Billing, made\neffortless."}
+					</Txt>
+					<Txt color={colors.onInkMuted} style={styles.tagline}>
+						Invoices, payments and expenses for your transport business, in one place.
+					</Txt>
+					<View style={styles.features}>
+						{FEATURES.map((feature) => (
+							<View key={feature.label} style={styles.feature}>
+								<Icon name={feature.icon} size={14} color={colors.onInkText} />
+								<Txt v="caption" color={colors.onInkText}>
+									{feature.label}
+								</Txt>
+							</View>
+						))}
+					</View>
+				</View>
 				<View style={[styles.sheet, { paddingBottom: insets.bottom + 28 }]}>
 					<View style={styles.width}>
 						<Txt v="sheetTitle" style={{ fontSize: 24 }}>
@@ -180,7 +167,7 @@ const styles = StyleSheet.create({
 	scroll: { flex: 1 },
 	content: { flexGrow: 1 },
 	width: { width: "100%", maxWidth: 520, alignSelf: "center" },
-	head: { paddingHorizontal: 28, paddingBottom: 36 },
+	head: { paddingHorizontal: 24, paddingBottom: 36 },
 	logoTile: { width: 84, height: 64, borderRadius: 20, backgroundColor: colors.accentLight, alignItems: "center", justifyContent: "center" },
 	logo: { width: 64, height: 31 },
 	name: { fontFamily: fonts.display, fontSize: 38, lineHeight: 42, letterSpacing: -0.8, marginTop: 28 },
