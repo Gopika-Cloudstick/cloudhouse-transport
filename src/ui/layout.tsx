@@ -54,10 +54,10 @@ export function SectionHeader({ title, action, onAction, right }: { title: strin
 export function DetailRow({ label, value, strong = false, color }: { label: string; value: string; strong?: boolean; color?: string }) {
 	return (
 		<View style={styles.detailRow}>
-			<Txt v="muted" style={{ flexShrink: 0, maxWidth: "48%" }}>
+			<Txt v="muted" style={{ flexShrink: 0, maxWidth: "48%", lineHeight: 20 }}>
 				{label}
 			</Txt>
-			<Txt v={strong ? "amountS" : "body"} color={color} align="right" selectable style={{ flex: 1, fontSize: 13.5 }}>
+			<Txt v={strong ? "amountS" : "body"} color={color} align="right" selectable style={{ flex: 1, fontSize: 13.5, lineHeight: 20 }}>
 				{value}
 			</Txt>
 		</View>
@@ -325,8 +325,15 @@ export function ListPage<T extends { id: number }>({ header, list, renderRow, em
 	const { query, rows, total } = list
 	const control = useManualRefresh(refresh ?? query.refetch)
 	const report = useScrollReport()
+	// one component type for every render: an inline arrow is a new type each time, so React would remount every separator on each render
+	const Separator = useMemo(() => {
+		const Gap = () => <View style={{ height: gap }} />
+		return Gap
+	}, [gap])
 	return (
 		<FlatList
+			// Android drops "clipped" rows of a list inside a view that slides sideways (the tab pager), so rows vanish and flicker mid-swipe
+			removeClippedSubviews={false}
 			showsVerticalScrollIndicator={false}
 			showsHorizontalScrollIndicator={false}
 			onScroll={(event) => report(event.nativeEvent.contentOffset.y)}
@@ -338,7 +345,7 @@ export function ListPage<T extends { id: number }>({ header, list, renderRow, em
 			keyboardShouldPersistTaps="handled"
 			keyboardDismissMode="on-drag"
 			contentContainerStyle={styles.listPage}
-			ItemSeparatorComponent={() => <View style={{ height: gap }} />}
+			ItemSeparatorComponent={Separator}
 			onEndReachedThreshold={0.6}
 			onEndReached={() => {
 				if (query.hasNextPage && !query.isFetchingNextPage && !query.isError) void query.fetchNextPage()

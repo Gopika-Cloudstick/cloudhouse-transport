@@ -84,7 +84,7 @@ func TestExpenseAndStaffEdgeCases(t *testing.T) {
 	}
 
 	// --- your own password is changed with the current password, never through the staff reset
-	if res := call(t, "PATCH", staff+"/staff/"+staffID+"/reset-password", staffToken, nil); res.Status != http.StatusConflict {
+	if res := call(t, "PATCH", staff+"/staff/"+staffID+"/reset-password", staffToken, map[string]string{"password": "Another2pass"}); res.Status != http.StatusConflict {
 		t.Errorf("staff resetting their own password: %d, want 409", res.Status)
 	}
 }

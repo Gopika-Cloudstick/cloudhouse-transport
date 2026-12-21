@@ -19,5 +19,8 @@ Source: `billing-app` at commit `e09d0cb`. Everything not listed here is meant t
 - Without dashboard permission, the app opens on the first tab the user may see. The web opens Expenses.
 - Payments cannot be deleted in the app.
 
+## Invoice document
+- The invoice (preview, PDF and print) has its own Cloudhouse design, in black, white and greys only. It prints the same details as the web's tax invoice, but the layout and labels differ, and it does not fill the page with empty rows.
+
 ## Offline
 - Lists and records that were opened before can be read without a connection. They are encrypted and erased at sign-out. Nothing can be saved offline.

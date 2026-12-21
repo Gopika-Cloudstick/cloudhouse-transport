@@ -37,7 +37,15 @@ export function checkExpiry(): void {
 	expiryTimer = setTimeout(checkExpiry, Math.min(left + 500, 30 * 60 * 1000))
 }
 
-async function saveDataFor(userId: number): Promise<void> {
+/**
+ * Whether two users are the same account. The id alone is not enough: another server (or a new database) numbers its
+ * users from 1 again, and its user 1 must not see what the old user 1 left on this phone.
+ */
+function sameAccount(a: AuthUser | null | undefined, b: AuthUser): boolean {
+	return !!a && a.id === b.id && a.email.trim().toLowerCase() === b.email.trim().toLowerCase()
+}
+
+async function saveDataFor(account: AuthUser): Promise<void> {
 	stopSaving?.()
 	stopSaving = undefined
 	try {
@@ -47,8 +55,9 @@ async function saveDataFor(userId: number): Promise<void> {
 			key: "queries",
 			throttleTime: 2000,
 		})
-		// data saved for another user, or by another version of this format, is thrown away
-		const [stop, restored] = persistQueryClient({ queryClient, persister, maxAge: CACHE_LIFETIME, buster: "v1:" + userId })
+		// data saved for another account (see sameAccount), or by another version of this format, is thrown away
+		const buster = "v2:" + account.id + ":" + account.email.trim().toLowerCase()
+		const [stop, restored] = persistQueryClient({ queryClient, persister, maxAge: CACHE_LIFETIME, buster })
 		stopSaving = stop
 		await restored
 	} catch {
@@ -80,7 +89,7 @@ export async function startSession(): Promise<void> {
 	}
 	tokenHolder.set(saved.token)
 	expiresAt = saved.expiresAt
-	await saveDataFor(saved.user.id)
+	await saveDataFor(saved.user)
 	store.dispatch(signedIn(saved.user))
 	checkExpiry()
 	void refreshSession()
@@ -108,7 +117,7 @@ export async function refreshSession(): Promise<void> {
 export async function signIn(payload: LoginPayload): Promise<AuthUser> {
 	const result = await authService.login(payload)
 	const { user, locked } = store.getState().auth
-	const continues = locked && user?.id === result.user.id
+	const continues = locked && sameAccount(user, result.user)
 	if (!continues) {
 		await wipe()
 		if (locked) store.dispatch(signedOut())
@@ -116,7 +125,7 @@ export async function signIn(payload: LoginPayload): Promise<AuthUser> {
 	tokenHolder.set(result.token)
 	expiresAt = Date.now() + tokenLifetime(result.token)
 	await sessionStorage.write({ token: result.token, user: result.user, expiresAt })
-	if (!continues) await saveDataFor(result.user.id)
+	if (!continues) await saveDataFor(result.user)
 	store.dispatch(signedIn(result.user))
 	checkExpiry()
 	if (continues) void queryClient.invalidateQueries()

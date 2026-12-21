@@ -191,7 +191,7 @@ export function CategoriesScreen() {
 				/>
 			) : null}
 			{renaming ? (
-				<Sheet title="Rename category" onClose={() => setRenaming(null)} locked={busy}>
+				<Sheet title="Rename category" onClose={() => setRenaming(null)} locked={busy} footer={<Button label="Save" busy={busy} onPress={() => void rename()} />}>
 					<TextField
 						label="Category name"
 						autoFocus
@@ -205,7 +205,6 @@ export function CategoriesScreen() {
 							setEditError("")
 						}}
 					/>
-					<Button label="Save" busy={busy} onPress={() => void rename()} />
 				</Sheet>
 			) : null}
 		</Screen>

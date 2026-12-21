@@ -28,13 +28,8 @@ ALTER TABLE settings ADD COLUMN bank_iban TEXT NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN bank_branch TEXT NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN bank_swift TEXT NOT NULL DEFAULT '';
 
-UPDATE settings SET
-	company_name = 'SEAMENS TRANSPORT L.L.C',
-	company_address = 'Office No: Al Rouhani Building, Deira - Dubai - UAE - P.O.B.OX: 82719',
-	company_phone = '0426 19 693, +971 55 484 5276, +971 50 225 5145, +971 55 468 2001, +971 52 106 3587',
-	company_email = 'Seamenstransport@gmail.com',
-	company_trn = '104736357500003'
-WHERE id = 1;
+-- Only the name is filled in here. Address, phone, email and TRN are entered by the admin on the Settings page.
+UPDATE settings SET company_name = 'CLOUDHOUSE TRANSPORT' WHERE id = 1;
 
 -- +migrate Down
 

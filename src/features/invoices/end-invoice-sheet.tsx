@@ -56,7 +56,17 @@ export function EndInvoiceSheet({ invoice, kind, onClose }: { invoice: Invoice; 
 	}
 
 	return (
-		<Sheet title={`${text.title} ${invoice.invoice_number}`} onClose={onClose} locked={saving}>
+		<Sheet
+			title={`${text.title} ${invoice.invoice_number}`}
+			onClose={onClose}
+			locked={saving}
+			footer={
+				<Row>
+					<Button kind="outline" label={text.keep} disabled={saving} onPress={onClose} style={{ flex: 1, paddingHorizontal: 8 }} />
+					<Button kind={kind === "cancel" ? "danger" : "primary"} label={saving ? text.working : text.action} busy={saving} onPress={() => void submit()} style={{ flex: 1, paddingHorizontal: 8 }} />
+				</Row>
+			}
+		>
 			{kind === "close" ? (
 				<SummaryBox
 					items={[
@@ -69,10 +79,6 @@ export function EndInvoiceSheet({ invoice, kind, onClose }: { invoice: Invoice; 
 			<Txt v="muted">{text.explanation}</Txt>
 			<TextField label={text.field} optional multiline maxLength={200} value={note} onChangeText={setNote} placeholder={text.placeholder} editable={!saving} />
 			{error ? <Notice tone="danger" text={error} /> : null}
-			<Row>
-				<Button kind="outline" label={text.keep} disabled={saving} onPress={onClose} style={{ flex: 1, paddingHorizontal: 8 }} />
-				<Button kind={kind === "cancel" ? "danger" : "primary"} label={saving ? text.working : text.action} busy={saving} onPress={() => void submit()} style={{ flex: 1, paddingHorizontal: 8 }} />
-			</Row>
 		</Sheet>
 	)
 }

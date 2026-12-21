@@ -18,7 +18,7 @@ import (
 // RoleMechanic is the stored role of staff accounts (shown as "Staff" in the app).
 const RoleMechanic = auth.RoleStaff
 
-// StaffInput has no password: the server generates one when the staff member is added (ResetStaffPassword generates a new one).
+// StaffInput has no password: the server generates one when the staff member is added (see ResetStaffPassword for changing it).
 type StaffInput struct {
 	Name       string `json:"name"`
 	Email      string `json:"email"`
@@ -163,8 +163,8 @@ func UpdateStaff(c echo.Context) error {
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Staff member updated successfully", "data": staff})
 }
 
-// ResetStaffPassword generates a new password for a staff member, signs out all of their open sessions and returns the
-// password once, in this response, so it can be handed over. Only its hash is stored. Nobody types a password here.
+// ResetStaffPassword sets a staff member's new password, typed by the person resetting it, and signs out all of their
+// open sessions. Passwords are generated only when a staff member is added.
 func ResetStaffPassword(c echo.Context) error {
 	if _, err := FindActiveUser(c.Param("user_id")); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
@@ -176,18 +176,26 @@ func ResetStaffPassword(c echo.Context) error {
 	if staff.ID == auth.CurrentUser(c).ID {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "Use Change password in Settings to change your own password"})
 	}
-	password, err := common.GeneratePassword()
-	if err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Could not reset the password, please try again"})
+	var input struct {
+		Password string `json:"password"`
 	}
-	hash, err := common.HashPassword(password)
+	if err := c.Bind(&input); err != nil {
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid input"})
+	}
+	if input.Password == "" {
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "New password is required"})
+	}
+	if message := common.PasswordError(input.Password, staff.Email); message != "" {
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
+	}
+	hash, err := common.HashPassword(input.Password)
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Could not reset the password, please try again"})
 	}
 	if err := config.DB.Model(&staff).Updates(map[string]interface{}{"password_hash": hash, "password_changed_at": gorm.Expr("NOW()")}).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Could not reset the password, please try again"})
 	}
-	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Password reset for " + staff.Name, "data": echo.Map{"staff": staff, "password": password}})
+	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Password changed for " + staff.Name})
 }
 
 // DeleteStaff removes a staff member who has not recorded any expenses or attached files to one; otherwise they must

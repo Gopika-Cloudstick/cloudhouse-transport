@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router"
 import { useState } from "react"
-import { Linking, Pressable, StyleSheet, View } from "react-native"
+import { StyleSheet, View } from "react-native"
 
 import { PERMISSIONS } from "@/core/permissions"
 import { vehicleService } from "@/core/services/vehicleService"
@@ -19,8 +19,6 @@ import { leave } from "@/hooks/use-form-save"
 import { usePermission, useUserId } from "@/hooks/use-session"
 import { colors } from "@/theme/theme"
 import { Avatar, Button, IconButton, IconTile, Pill } from "@/ui/controls"
-import { Icon } from "@/ui/icon"
-import type { IconName } from "@/ui/icon"
 import { BackHeader, Card, DetailRow, ListRow, QueryGate, Screen, ScrollPage, SectionHeader, StaleNotice } from "@/ui/layout"
 import { ActionSheet } from "@/ui/sheet"
 import type { Action } from "@/ui/sheet"
@@ -64,25 +62,18 @@ export function CustomerDetailScreen() {
 function DetailsCard({ customer }: { customer: Customer }) {
 	const title = customer.company || customer.name
 	const person = customerPersonName(customer)
-	const open = (url: string) => Linking.openURL(url).catch(() => showToast("No app on this phone can open this", "error"))
 	return (
-		<Card hero>
+		<Card>
 			<View style={styles.head}>
 				<Avatar name={title} />
 				<View style={{ flex: 1, gap: 4 }}>
-					<Txt v="name" style={{ fontSize: 18 }}>
+					<Txt v="name" numberOfLines={2}>
 						{title}
 					</Txt>
 					{person ? <Txt v="muted">{person}</Txt> : null}
 				</View>
 				{customer.is_active ? null : <Pill label="Inactive" tone="neutral" />}
 			</View>
-			{customer.phone || customer.email ? (
-				<View style={styles.contact}>
-					{customer.phone ? <ContactButton icon="phone" label="Call" value={customer.phone} onPress={() => void open(`tel:${customer.phone}`)} /> : null}
-					{customer.email ? <ContactButton icon="mail" label="Email" value={customer.email} onPress={() => void open(`mailto:${customer.email}`)} /> : null}
-				</View>
-			) : null}
 			<View style={styles.rows}>
 				<DetailRow label="Contact" value={customer.name || "—"} />
 				<DetailRow label="Phone" value={customer.phone || "—"} />
@@ -93,17 +84,6 @@ function DetailsCard({ customer }: { customer: Customer }) {
 				<DetailRow label="Notes" value={customer.notes || "—"} />
 			</View>
 		</Card>
-	)
-}
-
-function ContactButton({ icon, label, value, onPress }: { icon: IconName; label: string; value: string; onPress: () => void }) {
-	return (
-		<Pressable accessibilityRole="button" accessibilityLabel={`${label} ${value}`} onPress={onPress} style={({ pressed }) => [styles.contactButton, pressed && { opacity: 0.7 }]}>
-			<Icon name={icon} size={18} color={colors.accent} />
-			<Txt v="strong" color={colors.accent}>
-				{label}
-			</Txt>
-		</Pressable>
 	)
 }
 
@@ -151,7 +131,12 @@ function VehicleSection({ customerId, query }: { customerId: number; query: Retu
 											{[vehicle.vehicle_type, vehicle.model].filter(Boolean).join(" · ") || "—"}
 										</Txt>
 									</View>
-									{canEdit || canDelete ? <IconButton kind="plain" icon="more" color={colors.textMuted} label={`More actions for ${vehicle.vehicle_number}`} onPress={() => setMenu(vehicle)} /> : null}
+									{canEdit || canDelete ? (
+										// pull the 44pt touch target out so the dots line up with the card's right edge, like the invoice amounts
+										<View style={styles.rowMenu}>
+											<IconButton kind="plain" icon="more" color={colors.textMuted} label={`More actions for ${vehicle.vehicle_number}`} onPress={() => setMenu(vehicle)} />
+										</View>
+									) : null}
 								</ListRow>
 							))
 						)
@@ -192,8 +177,7 @@ function InvoiceSection({ query }: { query: ReturnType<typeof useCustomerInvoice
 
 const styles = StyleSheet.create({
 	head: { flexDirection: "row", alignItems: "center", gap: 12 },
-	contact: { flexDirection: "row", gap: 10, marginTop: 16 },
-	contactButton: { flex: 1, minHeight: 44, borderRadius: 12, backgroundColor: colors.accentSoft, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 	rows: { marginTop: 14, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.line },
 	empty: { paddingVertical: 24 },
+	rowMenu: { marginRight: -12 },
 })
