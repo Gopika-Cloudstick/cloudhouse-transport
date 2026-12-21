@@ -93,7 +93,7 @@ export function BankField({ value, onChange, disabled = false }: BankFieldProps)
 				</Row>
 			) : null}
 			{adding ? (
-				<Sheet title="Add a new bank" onClose={() => setAdding(false)} locked={busy}>
+				<Sheet title="Add a new bank" onClose={() => setAdding(false)} locked={busy} footer={<Button label={busy ? "Adding…" : "Add"} busy={busy} onPress={() => void add()} />}>
 					<TextField
 						label="Bank name"
 						placeholder="New bank name"
@@ -108,7 +108,6 @@ export function BankField({ value, onChange, disabled = false }: BankFieldProps)
 							setError("")
 						}}
 					/>
-					<Button label={busy ? "Adding…" : "Add"} busy={busy} onPress={() => void add()} />
 				</Sheet>
 			) : null}
 		</View>

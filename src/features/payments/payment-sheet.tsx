@@ -106,7 +106,19 @@ export function PaymentSheet({ invoice, onClose }: { invoice: Invoice; onClose: 
 
 	const locked = saving || unconfirmed
 	return (
-		<Sheet title="Record payment" onClose={() => void close()} locked={saving}>
+		<Sheet
+			title="Record payment"
+			onClose={() => void close()}
+			locked={saving}
+			footer={
+				<Button
+					label={saving ? "Saving…" : willClose ? "Save & close invoice" : math.value > 0 && !math.exceedsBalance ? `Record payment · ${formatMoney(math.value)}` : "Record payment"}
+					busy={saving}
+					disabled={unconfirmed || math.exceedsBalance}
+					onPress={() => void submit()}
+				/>
+			}
+		>
 			<Txt v="muted" numberOfLines={1} style={{ marginTop: -10 }}>
 				{`${invoice.invoice_number} · ${customerLabel(invoice.customer)}`}
 			</Txt>
@@ -187,12 +199,6 @@ export function PaymentSheet({ invoice, onClose }: { invoice: Invoice; onClose: 
 					{unconfirmed ? <Button small kind="outline" label="Check the invoice" busy={checking} onPress={() => void check()} /> : null}
 				</Notice>
 			) : null}
-			<Button
-				label={saving ? "Saving…" : willClose ? "Save & close invoice" : math.value > 0 && !math.exceedsBalance ? `Record payment · ${formatMoney(math.value)}` : "Record payment"}
-				busy={saving}
-				disabled={unconfirmed || math.exceedsBalance}
-				onPress={() => void submit()}
-			/>
 		</Sheet>
 	)
 }

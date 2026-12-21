@@ -46,7 +46,7 @@ function ShareContent({ invoice, company }: { invoice: Invoice; company: Setting
 	const [message, setMessage] = useState(() => shareMessage(invoice, company.company_name))
 	// the PDF is made as soon as the sheet opens, so sharing starts at once
 	const [pdf, setPdf] = useState<File | null>(null)
-	const [failed, setFailed] = useState(false)
+	const [failed, setFailed] = useState<string | null>(null)
 	const [attempt, setAttempt] = useState(0)
 	const [busy, setBusy] = useState(false)
 	const { customer } = invoice
@@ -57,7 +57,9 @@ function ShareContent({ invoice, company }: { invoice: Invoice; company: Setting
 		let active = true
 		createInvoicePdf(invoice, company).then(
 			(file) => active && setPdf(file),
-			() => active && setFailed(true),
+			// the reason is shown, so a failure on a phone can be reported and fixed
+			// getErrorMessage only knows server errors; a device error is shown as the device reports it
+			(problem: unknown) => active && setFailed(problem instanceof Error && problem.message ? problem.message : String(problem || "Unknown error")),
 		)
 		return () => {
 			active = false
@@ -105,16 +107,23 @@ function ShareContent({ invoice, company }: { invoice: Invoice; company: Setting
 	const off = !pdf || busy
 	return (
 		<>
-			<View style={[styles.file, failed && { backgroundColor: colors.dangerSoft }]} accessibilityLiveRegion="polite">
-				<Icon name="document" color={failed ? colors.danger : colors.accent} />
-				<Txt v="strong" numberOfLines={1} style={{ flex: 1 }} color={failed ? colors.danger : colors.ink}>
-					{failed ? "PDF could not be created" : pdf ? invoiceFileName(invoice.invoice_number) : "Preparing the PDF…"}
-				</Txt>
-				{failed ? (
+			<View style={[styles.file, failed !== null && { backgroundColor: colors.dangerSoft }]} accessibilityLiveRegion="polite">
+				<Icon name="document" color={failed !== null ? colors.danger : colors.accent} />
+				<View style={styles.fileText}>
+					<Txt v="strong" numberOfLines={1} color={failed !== null ? colors.danger : colors.ink}>
+						{failed !== null ? "PDF could not be created" : pdf ? invoiceFileName(invoice.invoice_number) : "Preparing the PDF…"}
+					</Txt>
+					{failed ? (
+						<Txt v="caption" numberOfLines={3}>
+							{failed}
+						</Txt>
+					) : null}
+				</View>
+				{failed !== null ? (
 					<TextLink
 						label="Try again"
 						onPress={() => {
-							setFailed(false)
+							setFailed(null)
 							setAttempt(attempt + 1)
 						}}
 					/>
@@ -127,7 +136,7 @@ function ShareContent({ invoice, company }: { invoice: Invoice; company: Setting
 				<Option
 					icon="download"
 					title="Save PDF"
-					text="Save the invoice file"
+					text="Keep a copy"
 					disabled={off}
 					onPress={() =>
 						void run(async (file) => {
@@ -135,7 +144,7 @@ function ShareContent({ invoice, company }: { invoice: Invoice; company: Setting
 						})
 					}
 				/>
-				<Option icon="share" title="Other apps" text="Open the share menu" disabled={off} onPress={() => void run(shareMenu)} />
+				<Option icon="share" title="Other apps" text="Share menu" disabled={off} onPress={() => void run(shareMenu)} />
 				<Option icon="copy" title="Copy message" text="Paste it anywhere" onPress={() => void copy()} wide />
 			</View>
 			<Txt v="caption">If WhatsApp sends the PDF without the text, paste it: the message is copied for you.</Txt>
@@ -147,7 +156,7 @@ function Option({ icon, title, text, onPress, disabled = false, wide = false }: 
 	return (
 		<Pressable accessibilityRole="button" accessibilityLabel={`${title}. ${text}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.option, wide && { flexBasis: "100%" }, { opacity: disabled ? 0.5 : 1 }, pressed && { backgroundColor: colors.track }]}>
 			<Icon name={icon} color={colors.accent} />
-			<View style={{ flex: 1 }}>
+			<View style={{ flex: 1, minWidth: 0 }}>
 				<Txt v="strong">{title}</Txt>
 				<Txt v="caption" numberOfLines={1}>
 					{text}
@@ -158,7 +167,8 @@ function Option({ icon, title, text, onPress, disabled = false, wide = false }: 
 }
 
 const styles = StyleSheet.create({
-	file: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.accentSoft },
+	file: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, backgroundColor: colors.accentSoft },
+	fileText: { flex: 1, minWidth: 0, gap: 2 },
 	options: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
 	option: { flexGrow: 1, flexBasis: "45%", flexDirection: "row", alignItems: "center", gap: 10, minHeight: 60, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.inputLine, backgroundColor: colors.card },
 })

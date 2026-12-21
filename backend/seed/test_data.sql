@@ -23,7 +23,7 @@ END $$;
 CREATE TEMP TABLE t ON COMMIT DROP AS SELECT (now() AT TIME ZONE 'Asia/Dubai')::date AS today;
 
 -- Settings: bank block printed on invoices (kept if already filled in)
-UPDATE settings SET bank_name = 'Emirates NBD', bank_account_name = 'SEAMENS TRANSPORT L.L.C (TEST)', bank_account_no = '0000000000001',
+UPDATE settings SET bank_name = 'Emirates NBD', bank_account_name = 'CLOUDHOUSE TRANSPORT (TEST)', bank_account_no = '0000000000001',
 	bank_iban = 'AE00 0000 0000 0000 0000 001', bank_branch = 'Deira', bank_swift = 'TESTAEXX'
 WHERE id = 1 AND bank_name = '';
 

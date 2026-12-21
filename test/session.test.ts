@@ -64,6 +64,17 @@ describe("session", () => {
 		expect(queryClient.getQueryData(["invoices", 1])).toBeUndefined()
 		expect(store.getState().filters).toEqual({})
 	})
+	it("erases everything when another account with the same id signs in (another server or database)", async () => {
+		await login(1)
+		queryClient.setQueryData(["invoices", 1], "old server")
+		store.dispatch(filterSet({ key: "invoices:status", value: "paid" }))
+		tokenHolder.reportUnauthorized(makeToken(1))
+		jest.mocked(authService.login).mockResolvedValue({ token: makeToken(1), user: { ...user(1), email: "admin@other-server.test" } })
+		await signIn({ email: "admin@other-server.test", password: "Secret123" })
+		expect(auth()).toMatchObject({ status: "signedIn", locked: false, user: { id: 1, email: "admin@other-server.test" } })
+		expect(queryClient.getQueryData(["invoices", 1])).toBeUndefined()
+		expect(store.getState().filters).toEqual({})
+	})
 	it("ignores a refusal that belongs to an older session", async () => {
 		await login(1)
 		tokenHolder.reportUnauthorized("older.token")

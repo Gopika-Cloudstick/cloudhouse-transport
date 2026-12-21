@@ -25,7 +25,7 @@ func main() {
 	}
 	listener, err := net.Listen("tcp", ":"+port)
 	if err != nil {
-		log.Fatalf("❌ Port %s is already in use, so the backend is probably already running. Close the other backend window (or end the backend exe in Task Manager) and try again, or change PORT in .env", port)
+		log.Fatalf("❌ Port %s is already in use, so the backend is probably already running. Close the other backend window (or end cloudhouse-backend.exe in Task Manager) and try again, or change PORT in .env", port)
 	}
 	e := echo.New()
 	e.HideBanner = true

@@ -1,5 +1,5 @@
 import { Image } from "expo-image"
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
@@ -12,7 +12,7 @@ import { FlowGradient, TopFade } from "./gradient"
 import { Icon } from "./icon"
 import type { IconName } from "./icon"
 import { createHeaderStore, TabPageContext } from "./tab-page"
-import type { HeaderStore } from "./tab-page"
+import type { HeaderStore, TabPageHost } from "./tab-page"
 import { Txt } from "./text"
 
 export interface ShellPage {
@@ -145,33 +145,49 @@ export function TabShell({ pages, index, onSelect }: Props) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[keys, store],
 	)
+	// the page the animation is heading for, so a route change that a swipe already set going does not restart it mid-slide (a visible hitch)
+	const goal = useSharedValue(index)
+	// the parent hands a new onSelect each render; the gesture keeps one stable function so it is not reconfigured on every render
+	const selectRef = useRef(onSelect)
+	useEffect(() => {
+		selectRef.current = onSelect
+	})
+	const select = useCallback((next: number) => selectRef.current(next), [])
+
 	// pages already visited stay mounted, so going back to one does not reload it
 	const [seen, setSeen] = useState<number[]>([index])
 	if (!seen.includes(index)) setSeen([...seen, index])
+	// shortly after start every page is mounted once, so no page is built (and none shows blank) in the middle of a slide
+	const [warm, setWarm] = useState(false)
+	useEffect(() => {
+		const timer = setTimeout(() => setWarm(true), 600)
+		return () => clearTimeout(timer)
+	}, [])
 
 	// a route change (dock tap, link, back button) slides the pages; a swipe has already put them there
 	useEffect(() => {
 		if (dragging.get()) return
+		if (goal.get() === index && to.get() === index) return
 		// a swipe has already set its own trip; a tap or link starts one from where the dock is
 		if (to.get() !== index) {
 			from.set(Math.round(progress.get()))
 			to.set(index)
 		}
+		goal.set(index)
 		progress.set(withTiming(index, SETTLE))
-	}, [index, dragging, progress, from, to])
+	}, [index, dragging, progress, from, to, goal])
 
 	const pan = usePanGesture({
 		activeOffsetX: [-14, 14],
 		failOffsetY: [-12, 12],
-		onBegin: () => {
-			"worklet"
-			startAt.set(progress.get())
-			from.set(Math.round(progress.get()))
-			to.set(Math.round(progress.get()))
-		},
+		// set up only once a real sideways drag starts: onBegin also fires on a plain tap, and resetting the trip there made a slide that was still
+		// running (after a dock tap) switch to a one-page slide mid-way, flashing the pages in between
 		onActivate: () => {
 			"worklet"
 			cancelAnimation(progress)
+			startAt.set(progress.get())
+			from.set(Math.round(progress.get()))
+			to.set(Math.round(progress.get()))
 			dragging.set(true)
 		},
 		onUpdate: (event) => {
@@ -195,9 +211,11 @@ export function TabShell({ pages, index, onSelect }: Props) {
 			const base = Math.round(startAt.get())
 			const projected = progress.get() - (event.velocityX / pageWidth) * 0.18
 			const target = Math.min(Math.min(count - 1, base + 1), Math.max(Math.max(0, base - 1), Math.round(projected)))
-			if (target !== from.get()) to.set(target)
+			// a swipe that springs back ends its trip where it began, so the next trip does not start from a stale one
+			to.set(target)
+			goal.set(target)
 			progress.set(withTiming(target, SETTLE))
-			runOnJS(onSelect)(target)
+			runOnJS(select)(target)
 		},
 	})
 
@@ -208,12 +226,12 @@ export function TabShell({ pages, index, onSelect }: Props) {
 					{/* the logo is the shell's own: one place on every page, never moving or fading */}
 					<View style={styles.logoBar}>
 						<Image source={require("../../assets/logo.png")} style={styles.logo} contentFit="contain" accessibilityLabel="Cloudhouse Transport" />
-						{pages.map((page, i) => (page.corner ? <CornerLayer key={page.key} page={page} i={i} progress={progress} from={from} to={to} live={i === index} /> : null))}
+						{pages.map((page, i) => (page.corner ? <CornerLayer key={page.key} corner={page.corner} i={i} progress={progress} from={from} to={to} live={i === index} /> : null))}
 					</View>
 					{/* fixed: the headers do not slide, they fade into one another */}
 					<View style={styles.headerBox}>
 						{pages.map((page, i) => (
-							<HeaderLayer key={page.key} page={page} i={i} store={store} progress={progress} from={from} to={to} live={i === index} />
+							<HeaderLayer key={page.key} pageKey={page.key} i={i} store={store} progress={progress} from={from} to={to} live={i === index} />
 						))}
 					</View>
 					<View
@@ -229,7 +247,7 @@ export function TabShell({ pages, index, onSelect }: Props) {
 								{pages.map((page, i) => (
 									<PageSlot key={page.key} i={i} width={measured} active={i === index} progress={progress} from={from} to={to}>
 										{/* the page the route is on, its neighbours (so a swipe shows them at once) and the ones seen before */}
-										{Math.abs(i - index) <= 1 || seen.includes(i) ? <TabPageContext.Provider value={hosts[page.key]}>{page.render()}</TabPageContext.Provider> : null}
+										{warm || Math.abs(i - index) <= 1 || seen.includes(i) ? <PageBody host={hosts[page.key]} render={page.render} /> : null}
 									</PageSlot>
 								))}
 							</View>
@@ -238,10 +256,29 @@ export function TabShell({ pages, index, onSelect }: Props) {
 					</View>
 				</View>
 			</GestureDetector>
-			<Dock pages={pages} progress={progress} from={from} to={to} onPress={onSelect} />
+			<Dock pages={pages} progress={progress} from={from} to={to} onPress={select} />
 		</View>
 	)
 }
+
+/**
+ * A page's body. It renders once per host and then only when its own state or data changes: a swipe or tab change re-renders the shell, and without
+ * this every mounted page (and, through its header, every header layer) would re-render with it. The page builders capture nothing that changes.
+ */
+const PageBody = memo(
+	function PageBody({ host, render }: { host: TabPageHost; render: () => ReactNode }) {
+		return <TabPageContext.Provider value={host}>{render()}</TabPageContext.Provider>
+	},
+	(prev, next) => prev.host === next.host,
+)
+
+/** The corner content, rendered once like the page bodies. */
+const CornerBody = memo(
+	function CornerBody({ corner }: { corner: () => ReactNode }) {
+		return <>{corner()}</>
+	},
+	() => true,
+)
 
 /** One page, laid over the others and slid sideways by the trip the dock is on. */
 function PageSlot({ i, width, active, progress, from, to, children }: { i: number; width: number; active: boolean; children: ReactNode } & TripProps) {
@@ -254,7 +291,7 @@ function PageSlot({ i, width, active, progress, from, to, children }: { i: numbe
 }
 
 interface LayerProps {
-	page: ShellPage
+	pageKey: string
 	i: number
 	store: HeaderStore
 	progress: SharedValue<number>
@@ -264,25 +301,26 @@ interface LayerProps {
 }
 
 /** A page's button at the right end of the logo row: it fades with its page's header and sits level with the logo. */
-function CornerLayer({ page, i, progress, from, to, live }: Omit<LayerProps, "store">) {
+function CornerLayer({ corner, i, progress, from, to, live }: Omit<LayerProps, "store" | "pageKey"> & { corner: () => ReactNode }) {
 	const fade = useAnimatedStyle(() => ({ opacity: seg(pageShare(progress.get(), from.get(), to.get(), i), 0.55, 1) }))
 	return (
 		<Animated.View pointerEvents={live ? "auto" : "none"} style={[styles.corner, fade]}>
-			{page.corner?.()}
+			<CornerBody corner={corner} />
 		</Animated.View>
 	)
 }
 
 /** One page's header, laid over the others and faded in as that page comes into view. */
-function HeaderLayer({ page, i, store, progress, from, to, live }: LayerProps) {
-	useSyncExternalStore(store.subscribe, store.version)
+function HeaderLayer({ pageKey, i, store, progress, from, to, live }: LayerProps) {
+	// listens to its own page's header only, so one page publishing does not re-render every other header
+	const header = useSyncExternalStore(store.subscribe, () => store.get(pageKey))
 	const fade = useAnimatedStyle(() => ({
 		// the old header is gone before the new one starts to show, so the two titles are never on screen together
 		opacity: seg(pageShare(progress.get(), from.get(), to.get(), i), 0.55, 1),
 	}))
 	return (
 		<Animated.View pointerEvents={live ? "auto" : "none"} style={[styles.layer, fade]}>
-			<View style={styles.layerWidth}>{store.get(page.key)}</View>
+			<View style={styles.layerWidth}>{header}</View>
 		</Animated.View>
 	)
 }
@@ -400,7 +438,8 @@ function DockItem({ page, i, extra, progress, onPress }: ItemProps) {
 const styles = StyleSheet.create({
 	shell: { flex: 1, backgroundColor: colors.ground },
 	body: { flex: 1 },
-	logoBar: { height: TAB_LOGO_HEIGHT, width: "100%", maxWidth: MAX_WIDTH, alignSelf: "center", justifyContent: "center", paddingHorizontal: SCREEN_PADDING },
+	// marginTop: room below the status bar, so the 44-high account circle on Home does not touch it
+	logoBar: { height: TAB_LOGO_HEIGHT, marginTop: 10, width: "100%", maxWidth: MAX_WIDTH, alignSelf: "center", justifyContent: "center", paddingHorizontal: SCREEN_PADDING },
 	logo: { width: 76, height: 37 },
 	corner: { position: "absolute", right: SCREEN_PADDING, top: 0, bottom: 0, justifyContent: "center" },
 	headerBox: { height: TAB_HEADER_HEIGHT },

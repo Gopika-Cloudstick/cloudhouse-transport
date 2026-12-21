@@ -18,10 +18,16 @@ jest.mock("react-native-reanimated", () => {
 			return shared
 		},
 		useAnimatedStyle: (style: () => unknown) => style(),
+		interpolate: (_value: number, _input: number[], output: number[]) => output[0],
+		Extrapolation: { CLAMP: "clamp", EXTEND: "extend", IDENTITY: "identity" },
 		withTiming: (value: unknown) => value,
 	}
 })
-jest.mock("react-native-keyboard-controller", () => require("react-native-keyboard-controller/jest"))
+// plain functions, not jest.fn(): the screen tests reset all mocks, which would leave the keyboard hook returning nothing
+jest.mock("react-native-keyboard-controller", () => ({
+	...require("react-native-keyboard-controller/jest"),
+	useReanimatedKeyboardAnimation: () => ({ height: { value: 0 }, progress: { value: 0 } }),
+}))
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: ({ children }: { children: unknown }) => children, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }))
 jest.mock("react-native-share", () => ({ __esModule: true, default: { open: jest.fn(), shareSingle: jest.fn() }, Social: { Whatsapp: "whatsapp" } }))
 jest.mock("react-native-webview", () => ({ WebView: "WebView" }))

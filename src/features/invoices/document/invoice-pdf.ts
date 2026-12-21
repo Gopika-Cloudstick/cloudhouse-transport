@@ -42,11 +42,27 @@ export function documentFonts(): Promise<DocumentFonts> {
 /** Makes the PDF, named Invoice-<number>.pdf like on the web. */
 export async function createInvoicePdf(invoice: Invoice, company: CompanyDetails): Promise<File> {
 	const ios = Platform.OS === "ios"
-	const html = buildInvoiceHtml(invoice, company, { fonts: await documentFonts(), target: "print", scale: ios ? 0.75 : 1 })
-	const printed = await Print.printToFileAsync({ html, ...A4, ...(ios ? { margins: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN } } : { textZoom: 100 }) })
+	// Without the fonts the page falls back to Arial/Helvetica: a slightly different look is better than no PDF.
+	const embedded = await documentFonts().catch(() => undefined)
+	const html = buildInvoiceHtml(invoice, company, { fonts: embedded, target: "print", scale: ios ? 0.75 : 1 })
+	// The PDF comes back as base64 and is written to our own folder. Moving the printed file is refused in Expo Go:
+	// expo-print writes it outside the folders this app may change there.
+	const printed = await Print.printToFileAsync({ html, base64: true, ...A4, ...(ios ? { margins: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN } } : { textZoom: 100 }) })
+	if (!printed.base64) throw new Error("The print engine returned an empty PDF")
 	const file = temporaryFile(invoiceFileName(invoice.invoice_number))
-	await new File(printed.uri).move(file)
+	await file.write(printed.base64, { encoding: "base64" })
+	removeQuietly(printed.uri)
 	return file
+}
+
+/** The print engine's own copy is not needed any more; where it may not be removed, the system clears it later. */
+function removeQuietly(uri: string): void {
+	try {
+		const copy = new File(uri)
+		if (copy.exists) copy.delete()
+	} catch {
+		// outside this app's folders (Expo Go): left for the system to clear
+	}
 }
 
 /** Opens the phone's print dialog with the same PDF that is shared. */

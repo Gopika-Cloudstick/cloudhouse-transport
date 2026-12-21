@@ -4,14 +4,32 @@ import { buildInvoiceHtml } from "@/features/invoices/document/invoice-html"
 import { company, customer, makeInvoice } from "./fixtures/invoice"
 
 const html = (patch = {}, target: "print" | "screen" = "print") => buildInvoiceHtml(makeInvoice(patch), company, { target })
+/** The words a reader sees: the page without its styles and tags. */
+const words = (page: string) => page.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ ([,.])/g, "$1")
 
 describe("invoice document", () => {
-	it("prints everything the web document prints", () => {
-		const page = html({ ref_number: "R-9", attention: "Mr X", project_name: "Bridge", payment_terms: "Net 30", notes: "Thanks", period_from: "2026-11-01", period_to: "2026-11-30" })
-		for (const text of ["TAX INVOICE", "Test Transport L.L.C", "TRN : 123", "04 111 1111", "01-12-2026", "31-12-2026", "01-11-2026 to 30-11-2026", "INV-2026-0001", "Ref Number :", "R-9", "Attn: <b>Mr X</b>", "Project name :- <b>Bridge</b>", "Phone: 0510000001", "AED 200.00", "Total VAT", "Total Including VAT", "AED 205.00", "AED Two Hundred Five Only", "Payment terms:", "Net 30", "Notes:", "Account No. 001", "IBAN : AE00", "SWIFT CODE: TESTAEXX", "TEST TRANSPORT L.L.C", "does not require a signature or company stamp"]) expect(page).toContain(text)
+	it("prints every detail of a tax invoice", () => {
+		const page = words(html({ ref_number: "R-9", attention: "Mr X", project_name: "Bridge", payment_terms: "Net 30", notes: "Thanks", period_from: "2026-11-01", period_to: "2026-11-30" }))
+		for (const text of ["TAX INVOICE", "Test Transport L.L.C", "Deira, Dubai", "Tel 04 111 1111, 050 222 2222", "office@example.com", "TRN 123", "Bill to", "Omar Test", "Al Quoz, Dubai", "Tel 0510000001", "TRN 100000000000001", "Attn Mr X", "Invoice no. INV-2026-0001", "Invoice date 01-12-2026", "Due date 31-12-2026", "Invoice period 01-11-2026 to 30-11-2026", "Reference R-9", "Project Bridge", "Transport to Sharjah", "Not included", "All amounts in AED", "Taxable amount AED 200.00", "Total VAT AED 5.00", "Total including VAT AED 205.00", "Amount in words AED Two Hundred Five Only", "Payment terms Net 30", "Notes Thanks", "Bank details", "Account name Test Transport L.L.C", "Bank Test Bank", "Account no. 001", "IBAN AE00", "SWIFT code TESTAEXX", "does not require a signature or company stamp"]) expect(page).toContain(text)
 	})
 	it("leaves out empty details", () => {
-		for (const text of ["Ref Number", "Attn:", "Invoice period", "Payment terms:", "Notes:", "Branch:", "CANCELLED</div>", "Less:"]) expect(html()).not.toContain(text)
+		const page = words(html())
+		for (const text of ["Reference", "Attn", "Project", "Invoice period", "Payment terms", "Notes", "Branch", "CANCELLED", "Less:"]) expect(page).not.toContain(text)
+	})
+	it("asks for cheques to the company when there are no bank details", () => {
+		const page = words(buildInvoiceHtml(makeInvoice(), { ...company, bank_name: "", bank_account_no: "", bank_iban: "", bank_swift: "" }, { target: "print" }))
+		expect(page).toContain("Please make all cheques payable to Test Transport L.L.C")
+		expect(page).not.toContain("Bank details")
+	})
+	it("uses no colours: only black, white and greys", () => {
+		const page = html({ status: "cancelled" })
+		const hex = page.match(/#[0-9a-f]{3,6}\b/gi) ?? []
+		expect(hex.length).toBeGreaterThan(0)
+		for (const value of hex) {
+			const digits = value.length === 4 ? value.slice(1).split("") : [value.slice(1, 3), value.slice(3, 5), value.slice(5, 7)]
+			expect(new Set(digits.map((digit) => digit.toLowerCase())).size).toBe(1)
+		}
+		for (const value of page.match(/rgba?\([^)]*\)/g) ?? []) expect(value).toMatch(/^rgba?\(0,0,0[,)]/)
 	})
 	it("never lets customer text become part of the page", () => {
 		const page = html({ notes: "<script>alert(1)</script>" })
@@ -25,7 +43,13 @@ describe("invoice document", () => {
 	})
 	it("lists deductions and the net amount", () => {
 		const page = html({ deductions: [{ id: 1, invoice_id: 7, description: "Advance", amount: 5 }], total: 200 })
-		for (const text of ["before deductions", "Less: Advance", "-AED 5.00", "Net Payable Amount", "AED 200.00"]) expect(page).toContain(text)
+		for (const text of ["Total including VAT (before deductions) AED 205.00", "Less: Advance -AED 5.00", "Net payable amount AED 200.00"]) expect(words(page)).toContain(text)
+	})
+	it("prints \"Less:\" once when the deduction already starts with it", () => {
+		const page = words(html({ deductions: [{ id: 1, invoice_id: 7, description: "Less: recovery of advance", amount: 5 }, { id: 2, invoice_id: 7, description: "LESS : penalty", amount: 1 }], total: 199 }))
+		expect(page).toContain("Less: recovery of advance -AED 5.00")
+		expect(page).toContain("Less: penalty -AED 1.00")
+		expect(page).not.toMatch(/less\s*:\s*less/i)
 	})
 	it("stamps cancelled invoices", () => expect(html({ status: "cancelled" })).toContain('<div class="cancelled">CANCELLED</div>'))
 	it("shrinks every size for iOS", () => expect(buildInvoiceHtml(makeInvoice(), company, { target: "print", scale: 0.75 })).toContain("font-size:8.25px"))

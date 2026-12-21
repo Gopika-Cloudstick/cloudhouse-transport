@@ -228,7 +228,7 @@ export function initials(name: string): string {
 export function Avatar({ name, dark = false }: { name: string; dark?: boolean }) {
 	return (
 		<View style={[styles.avatar, dark && styles.avatarDark]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-			<Txt v="label" color={dark ? "#FFFFFF" : colors.ink} style={{ fontFamily: fonts.bold, fontSize: dark ? 13 : 12 }} maxFontSizeMultiplier={1.1}>
+			<Txt v="label" color={dark ? "#FFFFFF" : colors.ink} numberOfLines={1} style={[styles.avatarText, { fontSize: dark ? 14 : 13, lineHeight: dark ? 18 : 17 }]} maxFontSizeMultiplier={1}>
 				{initials(name)}
 			</Txt>
 		</View>
@@ -287,6 +287,8 @@ const styles = StyleSheet.create({
 	segmentActive: { backgroundColor: colors.ink },
 	switchRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.ground, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, minHeight: 56 },
 	avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.ground, alignItems: "center", justifyContent: "center" },
-	avatarDark: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.ink },
+	avatarDark: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ink },
+	// Explicit line height and no font padding so the initials sit at the true centre of the circle on Android.
+	avatarText: { fontFamily: fonts.bold, letterSpacing: 0.8, textAlign: "center", textAlignVertical: "center", includeFontPadding: false },
 	row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
 })

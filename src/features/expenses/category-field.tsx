@@ -95,7 +95,7 @@ export function CategoryField({ value, saved, error, disabled, onChange }: Props
 				/>
 			) : null}
 			{adding ? (
-				<Sheet title="Add new category" onClose={() => setAdding(false)} locked={busy}>
+				<Sheet title="Add new category" onClose={() => setAdding(false)} locked={busy} footer={<Button label={busy ? "Adding…" : "Add"} busy={busy} onPress={() => void add()} />}>
 					<TextField
 						label="Category name"
 						placeholder="New category name"
@@ -110,7 +110,6 @@ export function CategoryField({ value, saved, error, disabled, onChange }: Props
 							setAddError("")
 						}}
 					/>
-					<Button label={busy ? "Adding…" : "Add"} busy={busy} onPress={() => void add()} />
 				</Sheet>
 			) : null}
 		</View>

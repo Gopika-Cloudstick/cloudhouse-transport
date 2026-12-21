@@ -6,7 +6,6 @@ import * as password from "@/core/utils/password"
 import * as period from "@/core/utils/period"
 import * as validation from "@/core/utils/validation"
 import * as vehicle from "@/core/utils/vehicle"
-import { fillHeight } from "@/features/invoices/document/invoice-html"
 import cases from "./fixtures/web-cases.json"
 
 type Helper = (...args: unknown[]) => unknown
@@ -15,7 +14,7 @@ interface Case {
 	output?: unknown
 }
 
-const modules: Record<string, Record<string, unknown>> = { format, calc, vat, balance, period, password, validation, vehicle, layout: { fillHeightFor: fillHeight } }
+const modules: Record<string, Record<string, unknown>> = { format, calc, vat, balance, period, password, validation, vehicle }
 
 beforeAll(() => jest.useFakeTimers({ now: new Date(cases.today) }))
 afterAll(() => jest.useRealTimers())

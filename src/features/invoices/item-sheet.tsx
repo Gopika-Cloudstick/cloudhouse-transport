@@ -66,7 +66,26 @@ export function ItemSheet({ line: initial, isNew, vatIncluded, onSave, onRemove,
 	}
 
 	return (
-		<Sheet title={isNew ? "Add item" : "Edit item"} onClose={() => void close()}>
+		<Sheet
+			title={isNew ? "Add item" : "Edit item"}
+			onClose={() => void close()}
+			footer={
+				<View style={{ flexDirection: "row", gap: 10 }}>
+					{isNew ? null : (
+						<Button
+							kind="dangerOutline"
+							icon="trash"
+							label="Remove"
+							onPress={() => {
+								onClose()
+								onRemove()
+							}}
+						/>
+					)}
+					<Button label={isNew ? "Add item" : "Save item"} onPress={save} style={{ flex: 1 }} />
+				</View>
+			}
+		>
 			<TextField label="Description" multiline autoFocus={isNew} value={line.description} onChangeText={(description) => change({ description })} error={errors.description} />
 			<View style={{ flexDirection: "row", gap: 12 }}>
 				<View style={{ flex: 1 }}>
@@ -92,20 +111,6 @@ export function ItemSheet({ line: initial, isNew, vatIncluded, onSave, onRemove,
 				<DetailRow label="Taxable value" value={formatMoney(taxable)} />
 				<DetailRow label="VAT amount" value={vatIncluded && values.tax_percent === 0 ? "Not included" : formatMoney(vat)} />
 				<DetailRow label="Gross amount" value={formatMoney(round2(taxable + vat))} strong />
-			</View>
-			<View style={{ flexDirection: "row", gap: 10 }}>
-				{isNew ? null : (
-					<Button
-						kind="dangerOutline"
-						icon="trash"
-						label="Remove"
-						onPress={() => {
-							onClose()
-							onRemove()
-						}}
-					/>
-				)}
-				<Button label={isNew ? "Add item" : "Save item"} onPress={save} style={{ flex: 1 }} />
 			</View>
 		</Sheet>
 	)
