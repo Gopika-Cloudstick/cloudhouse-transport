@@ -1,16 +1,16 @@
 import { useEffect, useRef } from "react"
 import type { ComponentRef, ReactNode } from "react"
-import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native"
+import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native"
 import type { LayoutChangeEvent, ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from "react-native"
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller"
-import Animated, { Extrapolation, FadeIn, interpolate, SlideInDown, useAnimatedStyle } from "react-native-reanimated"
+import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { colors, MAX_WIDTH, radius } from "@/theme/theme"
 import { IconButton } from "./controls"
 import { Icon } from "./icon"
 import type { IconName } from "./icon"
-import { Overlay } from "./overlay"
+import { Overlay, useOverlayProgress } from "./overlay"
 import { Txt } from "./text"
 
 interface FrameProps {
@@ -26,35 +26,58 @@ interface FrameProps {
  * it, shrinking if it has to, so nothing in the sheet (its buttons included) is ever hidden behind the keyboard.
  */
 export function SheetFrame({ title, onClose, children, locked = false }: FrameProps) {
-	const insets = useSafeAreaInsets()
-	const keyboard = useReanimatedKeyboardAnimation()
 	const close = () => {
 		if (!locked) onClose()
 	}
+	return (
+		<Overlay onBack={close}>
+			<SheetPanel title={title} onClose={close} locked={locked}>
+				{children}
+			</SheetPanel>
+		</Overlay>
+	)
+}
+
+/**
+ * Rendered inside the overlay host, so its animations keep running while the sheet slides away after its owner has
+ * closed it. The sheet slides by its own measured height, so it starts and ends just off the bottom edge.
+ */
+function SheetPanel({ title, onClose, children, locked }: FrameProps) {
+	const insets = useSafeAreaInsets()
+	const { height: screenHeight } = useWindowDimensions()
+	const keyboard = useReanimatedKeyboardAnimation()
+	const progress = useOverlayProgress()
+	const measured = useSharedValue(0)
 	// keyboard.height is negative while the keyboard is open
 	const lift = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, -keyboard.height.value) }))
 	// the safe-area gap below the sheet is only needed while it sits on the screen edge, not on the keyboard
 	const edge = useAnimatedStyle(() => ({ paddingBottom: interpolate(keyboard.progress.value, [0, 1], [insets.bottom + 8, 8], Extrapolation.CLAMP) }))
+	// until the sheet has been measured it is pushed a whole screen down, so it can never show for a frame in place
+	const slide = useAnimatedStyle(() => {
+		const distance = measured.value > 0 ? measured.value + Math.max(0, -keyboard.height.value) : screenHeight
+		return { transform: [{ translateY: (1 - progress.value) * distance }] }
+	})
 	return (
-		<Overlay onBack={close}>
-			<Animated.View entering={FadeIn.duration(160)} style={styles.backdrop}>
-				<Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} />
+		<Animated.View style={[styles.bottom, { paddingTop: insets.top + 24 }, lift]} pointerEvents="box-none">
+			<Animated.View
+				accessibilityViewIsModal
+				onLayout={(event) => {
+					measured.value = event.nativeEvent.layout.height
+				}}
+				style={[styles.sheet, edge, slide]}
+			>
+				<View style={styles.handle} />
+				{title ? (
+					<View style={styles.head}>
+						<Txt v="sheetTitle" style={{ flex: 1 }}>
+							{title}
+						</Txt>
+						<IconButton icon="close" label="Close" kind="grey" onPress={onClose} disabled={locked} />
+					</View>
+				) : null}
+				{children}
 			</Animated.View>
-			<Animated.View style={[styles.bottom, { paddingTop: insets.top + 24 }, lift]} pointerEvents="box-none">
-				<Animated.View entering={SlideInDown.duration(240)} accessibilityViewIsModal style={[styles.sheet, edge]}>
-					<View style={styles.handle} />
-					{title ? (
-						<View style={styles.head}>
-							<Txt v="sheetTitle" style={{ flex: 1 }}>
-								{title}
-							</Txt>
-							<IconButton icon="close" label="Close" kind="grey" onPress={close} disabled={locked} />
-						</View>
-					) : null}
-					{children}
-				</Animated.View>
-			</Animated.View>
-		</Overlay>
+		</Animated.View>
 	)
 }
 
@@ -198,7 +221,6 @@ export function ActionSheet({ title, actions, onClose }: { title: string; action
 }
 
 const styles = StyleSheet.create({
-	backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.backdrop },
 	bottom: { flex: 1, justifyContent: "flex-end", alignItems: "center" },
 	// flexShrink lets the sheet give up height (its scroll area shrinks) when the keyboard leaves less room
 	sheet: { width: "100%", maxWidth: MAX_WIDTH, flexShrink: 1, backgroundColor: colors.card, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, paddingTop: 10 },

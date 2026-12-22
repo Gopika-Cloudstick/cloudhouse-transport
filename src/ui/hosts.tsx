@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native"
-import Animated, { FadeIn, FadeInDown, FadeOut } from "react-native-reanimated"
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { registerConfirmHandler } from "@/core/utils/confirm"
@@ -10,7 +10,7 @@ import type { ToastMessage } from "@/core/utils/toast"
 import { colors } from "@/theme/theme"
 import { Button } from "./controls"
 import { Icon } from "./icon"
-import { Overlay } from "./overlay"
+import { Overlay, useOverlayProgress } from "./overlay"
 import { Txt } from "./text"
 
 export function ConfirmHost() {
@@ -24,20 +24,31 @@ export function ConfirmHost() {
 	}
 	return (
 		<Overlay key={request.id} onBack={() => answer(false)}>
-			<Animated.View entering={FadeIn.duration(140)} style={styles.backdrop}>
-				<Pressable style={StyleSheet.absoluteFill} onPress={() => answer(false)} accessible={false} />
-				<Animated.View entering={FadeInDown.duration(200)} style={styles.dialog} accessibilityViewIsModal>
-					<Txt v="sheetTitle">{request.title ?? "Please confirm"}</Txt>
-					<Txt color={colors.textMuted} style={{ marginTop: 8 }}>
-						{request.message}
-					</Txt>
-					<View style={styles.buttons}>
-						<Button label={request.cancelLabel ?? "Cancel"} kind="outline" onPress={() => answer(false)} style={styles.half} />
-						<Button label={request.confirmLabel ?? "Confirm"} kind={request.danger ? "danger" : "primary"} onPress={() => answer(true)} style={styles.half} />
-					</View>
-				</Animated.View>
-			</Animated.View>
+			<ConfirmDialog request={request} answer={answer} />
 		</Overlay>
+	)
+}
+
+/** Rendered inside the overlay host, so it can fade out after it has been answered. */
+function ConfirmDialog({ request, answer }: { request: ConfirmRequest; answer: (confirmed: boolean) => void }) {
+	const progress = useOverlayProgress()
+	const appear = useAnimatedStyle(() => ({
+		opacity: progress.value,
+		transform: [{ translateY: (1 - progress.value) * 16 }, { scale: 0.96 + progress.value * 0.04 }],
+	}))
+	return (
+		<View style={styles.center} pointerEvents="box-none">
+			<Animated.View style={[styles.dialog, appear]} accessibilityViewIsModal>
+				<Txt v="sheetTitle">{request.title ?? "Please confirm"}</Txt>
+				<Txt color={colors.textMuted} style={{ marginTop: 8 }}>
+					{request.message}
+				</Txt>
+				<View style={styles.buttons}>
+					<Button label={request.cancelLabel ?? "Cancel"} kind="outline" onPress={() => answer(false)} style={styles.half} />
+					<Button label={request.confirmLabel ?? "Confirm"} kind={request.danger ? "danger" : "primary"} onPress={() => answer(true)} style={styles.half} />
+				</View>
+			</Animated.View>
+		</View>
 	)
 }
 
@@ -72,7 +83,7 @@ export function ToastHost() {
 }
 
 const styles = StyleSheet.create({
-	backdrop: { flex: 1, backgroundColor: colors.backdrop, alignItems: "center", justifyContent: "center", padding: 24 },
+	center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
 	dialog: { width: "100%", maxWidth: 420, backgroundColor: colors.card, borderRadius: 24, padding: 22 },
 	buttons: { flexDirection: "row", gap: 10, marginTop: 22 },
 	half: { flex: 1, minHeight: 50, paddingHorizontal: 8 },

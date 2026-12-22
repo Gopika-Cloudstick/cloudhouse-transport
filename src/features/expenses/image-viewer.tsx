@@ -5,7 +5,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { IconButton } from "@/ui/controls"
-import { Overlay } from "@/ui/overlay"
+import { Overlay, useOverlayProgress } from "@/ui/overlay"
 import { Txt } from "@/ui/text"
 
 const MAX_ZOOM = 5
@@ -18,7 +18,18 @@ interface Props {
 }
 
 /** A receipt photo over the whole screen: pinch or double tap to zoom, drag to move. */
-export function ImageViewer({ uri, name, onClose, onShare }: Props) {
+export function ImageViewer(props: Props) {
+	return (
+		<Overlay onBack={props.onClose}>
+			<Viewer {...props} />
+		</Overlay>
+	)
+}
+
+/** Rendered inside the overlay host, so it can fade out after it has been closed. */
+function Viewer({ uri, name, onClose, onShare }: Props) {
+	const progress = useOverlayProgress()
+	const fade = useAnimatedStyle(() => ({ opacity: progress.value }))
 	const insets = useSafeAreaInsets()
 	const scale = useSharedValue(1)
 	const startScale = useSharedValue(1)
@@ -62,7 +73,7 @@ export function ImageViewer({ uri, name, onClose, onShare }: Props) {
 	const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }] }))
 
 	return (
-		<Overlay onBack={onClose}>
+		<Animated.View style={[styles.fill, fade]}>
 			<GestureHandlerRootView style={styles.screen} accessibilityViewIsModal>
 				<GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
 					<Animated.View style={[StyleSheet.absoluteFill, style]}>
@@ -77,11 +88,12 @@ export function ImageViewer({ uri, name, onClose, onShare }: Props) {
 					<IconButton icon="share" label={`Share ${name}`} onPress={onShare} />
 				</View>
 			</GestureHandlerRootView>
-		</Overlay>
+		</Animated.View>
 	)
 }
 
 const styles = StyleSheet.create({
+	fill: { flex: 1 },
 	screen: { flex: 1, backgroundColor: "#05080F", overflow: "hidden" },
 	bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: "rgba(5,8,15,0.6)" },
 })
