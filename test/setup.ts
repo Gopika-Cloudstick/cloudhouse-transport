@@ -21,6 +21,8 @@ jest.mock("react-native-reanimated", () => {
 		interpolate: (_value: number, _input: number[], output: number[]) => output[0],
 		Extrapolation: { CLAMP: "clamp", EXTEND: "extend", IDENTITY: "identity" },
 		withTiming: (value: unknown) => value,
+		makeMutable: (value: unknown) => ({ value }),
+		Easing: { bezier: () => (t: number) => t },
 	}
 })
 // plain functions, not jest.fn(): the screen tests reset all mocks, which would leave the keyboard hook returning nothing

@@ -20,7 +20,7 @@ Source: `billing-app` at commit `e09d0cb`. Everything not listed here is meant t
 - Payments cannot be deleted in the app.
 
 ## Invoice document
-- The invoice (preview, PDF and print) has its own Cloudhouse design, in black, white and greys only. It prints the same details as the web's tax invoice, but the layout and labels differ, and it does not fill the page with empty rows.
+- The invoice (preview, PDF and print) follows the company's tax invoice template: the same boxes, columns, labels and order. It is black, white and greys only. On a short invoice the item table fills the rest of the A4 page; it never pushes the totals onto a second page.
 
 ## Offline
 - Lists and records that were opened before can be read without a connection. They are encrypted and erased at sign-out. Nothing can be saved offline.

@@ -10,16 +10,16 @@ const words = (page: string) => page.replace(/<style>[\s\S]*?<\/style>/, "").rep
 describe("invoice document", () => {
 	it("prints every detail of a tax invoice", () => {
 		const page = words(html({ ref_number: "R-9", attention: "Mr X", project_name: "Bridge", payment_terms: "Net 30", notes: "Thanks", period_from: "2026-11-01", period_to: "2026-11-30" }))
-		for (const text of ["TAX INVOICE", "Test Transport L.L.C", "Deira, Dubai", "Tel 04 111 1111, 050 222 2222", "office@example.com", "TRN 123", "Bill to", "Omar Test", "Al Quoz, Dubai", "Tel 0510000001", "TRN 100000000000001", "Attn Mr X", "Invoice no. INV-2026-0001", "Invoice date 01-12-2026", "Due date 31-12-2026", "Invoice period 01-11-2026 to 30-11-2026", "Reference R-9", "Project Bridge", "Transport to Sharjah", "Not included", "All amounts in AED", "Taxable amount AED 200.00", "Total VAT AED 5.00", "Total including VAT AED 205.00", "Amount in words AED Two Hundred Five Only", "Payment terms Net 30", "Notes Thanks", "Bank details", "Account name Test Transport L.L.C", "Bank Test Bank", "Account no. 001", "IBAN AE00", "SWIFT code TESTAEXX", "does not require a signature or company stamp"]) expect(page).toContain(text)
+		for (const text of ["TAX INVOICE", "Test Transport L.L.C", "Deira, Dubai", "Phone: 04 111 1111, 050 222 2222", "Email office@example.com", "TRN : 123", "Omar Test", "Al Quoz, Dubai", "Phone: 0510000001", "TRN : 100000000000001", "Attn: Mr X", "Project name: Bridge", "Invoice No: INV-2026-0001", "Invoice Date : 01-12-2026", "Invoice Due date : 31-12-2026", "Invoice period : 01-11-2026 to 30-11-2026", "Ref Number : R-9", "SL. No Description Quantity (Nos) Unit Price (AED) Discount VAT Rate Taxable value (AED) VAT Amount (AED) Gross Amount (AED)", "Transport to Sharjah", "Not included", "Taxable Amount AED 200.00", "Total VAT AED 5.00", "Total Including VAT AED 205.00", "In Words AED Two Hundred Five Only", "Payment terms: Net 30", "Notes: Thanks", "Please make all cheques payable to: BANK DETAILS: TEST TRANSPORT L.L.C Account No. 001 IBAN : AE00 Test Bank SWIFT CODE: TESTAEXX", "does not require a signature or company stamp"]) expect(page).toContain(text)
 	})
 	it("leaves out empty details", () => {
 		const page = words(html())
-		for (const text of ["Reference", "Attn", "Project", "Invoice period", "Payment terms", "Notes", "Branch", "CANCELLED", "Less:"]) expect(page).not.toContain(text)
+		for (const text of ["Ref Number", "Attn", "Project", "Invoice period", "Payment terms", "Notes", "Branch", "CANCELLED", "Less:"]) expect(page).not.toContain(text)
 	})
 	it("asks for cheques to the company when there are no bank details", () => {
 		const page = words(buildInvoiceHtml(makeInvoice(), { ...company, bank_name: "", bank_account_no: "", bank_iban: "", bank_swift: "" }, { target: "print" }))
-		expect(page).toContain("Please make all cheques payable to Test Transport L.L.C")
-		expect(page).not.toContain("Bank details")
+		expect(page).toContain("Please make all cheques payable to: TEST TRANSPORT L.L.C")
+		expect(page).not.toContain("BANK DETAILS")
 	})
 	it("uses no colours: only black, white and greys", () => {
 		const page = html({ status: "cancelled" })
@@ -43,13 +43,21 @@ describe("invoice document", () => {
 	})
 	it("lists deductions and the net amount", () => {
 		const page = html({ deductions: [{ id: 1, invoice_id: 7, description: "Advance", amount: 5 }], total: 200 })
-		for (const text of ["Total including VAT (before deductions) AED 205.00", "Less: Advance -AED 5.00", "Net payable amount AED 200.00"]) expect(words(page)).toContain(text)
+		for (const text of ["Total Including VAT (before deductions) AED 205.00", "Less: Advance -AED 5.00", "Net Payable Amount AED 200.00"]) expect(words(page)).toContain(text)
 	})
 	it("prints \"Less:\" once when the deduction already starts with it", () => {
 		const page = words(html({ deductions: [{ id: 1, invoice_id: 7, description: "Less: recovery of advance", amount: 5 }, { id: 2, invoice_id: 7, description: "LESS : penalty", amount: 1 }], total: 199 }))
 		expect(page).toContain("Less: recovery of advance -AED 5.00")
 		expect(page).toContain("Less: penalty -AED 1.00")
 		expect(page).not.toMatch(/less\s*:\s*less/i)
+	})
+	it("prints a due date on the invoice date as On receipt", () => expect(words(html({ due_date: "2026-12-01T00:00:00Z" }))).toContain("Invoice Due date : On receipt"))
+	it("lets only the item table grow to fill the page, never the totals", () => {
+		const page = html()
+		expect(page).toMatch(/<table class="items">[\s\S]*<tr class="fill">[\s\S]*<\/table>\s*<table class="totals">/)
+		expect(page).toContain(".items{flex:1 0 auto}")
+		expect(page).toContain("min-height:1040px")
+		expect(page).not.toMatch(/class="fill" style=/)
 	})
 	it("stamps cancelled invoices", () => expect(html({ status: "cancelled" })).toContain('<div class="cancelled">CANCELLED</div>'))
 	it("shrinks every size for iOS", () => expect(buildInvoiceHtml(makeInvoice(), company, { target: "print", scale: 0.75 })).toContain("font-size:8.25px"))

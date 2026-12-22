@@ -58,6 +58,33 @@ describe("sign in", () => {
 		expect(screen.getByText("Password is required")).toBeOnTheScreen()
 		expect(authService.login).not.toHaveBeenCalled()
 	})
+	// heights as on a phone, in the order the layout reports them: brand block, tagline and chips, form column, scroll view
+	const layOut = async (viewport: number) => {
+		const at = (id: string, layout: { y?: number; height: number }) =>
+			fireEvent(screen.getByTestId(id), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, ...layout } } })
+		await at("sign-in-brand", { y: 57, height: 176 })
+		await at("sign-in-extras", { height: 158 })
+		await at("sign-in-form", { height: 410 })
+		await at("sign-in-scroll", { height: viewport })
+	}
+	it("keeps the tagline when everything fits on the screen", async () => {
+		await show(<SignInScreen />)
+		// 233 + 158 + 36 header, 32 + 410 + 28 sheet = 897
+		await layOut(912)
+		expect(screen.getByText(/in one place/)).toBeOnTheScreen()
+	})
+	it("drops the tagline on a short screen instead of scrolling", async () => {
+		await show(<SignInScreen />)
+		await layOut(740)
+		expect(screen.queryByText(/in one place/)).toBeNull()
+		expect(screen.getByLabelText("Email")).toBeOnTheScreen()
+	})
+	it("leaves the header alone if the window shrinks for the keyboard", async () => {
+		await show(<SignInScreen />)
+		await layOut(912)
+		await fireEvent(screen.getByTestId("sign-in-scroll"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 560 } } })
+		expect(screen.getByText(/in one place/)).toBeOnTheScreen()
+	})
 	it("shows the server's message", async () => {
 		const refused = new AxiosError("refused")
 		refused.response = { status: 401, data: { error: "Invalid email or password" } } as AxiosError["response"]
