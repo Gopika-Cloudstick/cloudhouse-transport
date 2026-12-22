@@ -8,13 +8,14 @@ import type { Customer } from "@/core/types/customer-types"
 import type { Invoice, InvoicePayload } from "@/core/types/invoice-types"
 import type { Vehicle } from "@/core/types/vehicle-types"
 import { confirmAction } from "@/core/utils/confirm"
-import { formatAmount, formatMoney } from "@/core/utils/format"
+import { formatAmount, formatMoney, withCurrency } from "@/core/utils/format"
 import { amountInWords, formatNumber, lineTaxable, lineVat, round2 } from "@/core/utils/invoice-calc"
 import { colors, fonts } from "@/theme/theme"
 import { Button, IconButton, Row, Segmented, TextLink } from "@/ui/controls"
 import { DateField, NumberField, TextField } from "@/ui/fields"
 import { Icon } from "@/ui/icon"
 import { Card, DetailRow, FormPage, Notice, SectionHeader } from "@/ui/layout"
+import { useSetting } from "@/hooks/queries"
 import { Txt } from "@/ui/text"
 import { setDraftPreview } from "./document/draft-preview"
 import { ItemSheet } from "./item-sheet"
@@ -42,7 +43,8 @@ const VAT_MODES = [
 ]
 
 export function InvoiceForm({ invoice, customer, vehicle, initialVatIncluded, saving, unconfirmed = false, error, onSubmit, onCheck, onDirty, onBack, onChangeCustomer }: Props) {
-	const [state, setState] = useState(() => initialFormState(invoice, initialVatIncluded))
+	const defaultTerms = useSetting().data?.default_payment_terms ?? ""
+	const [state, setState] = useState(() => initialFormState(invoice, initialVatIncluded, defaultTerms))
 	const [initial] = useState(() => JSON.stringify(state))
 	const [showProblems, setShowProblems] = useState(false)
 	/** Index of the line being edited; -1 for a new one; null when the editor is closed. */
@@ -185,7 +187,7 @@ export function InvoiceForm({ invoice, customer, vehicle, initialVatIncluded, sa
 					<TextField label="Description" maxLength={200} placeholder="e.g. Advance recovered" value={item.description} onChangeText={(description) => setDeduction(index, { description })} editable={!locked} />
 					<View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
 						<View style={{ flex: 1 }}>
-							<NumberField label="Amount (AED)" placeholder="0.00" value={item.amount} onChangeText={(amount) => setDeduction(index, { amount })} editable={!locked} />
+							<NumberField label={withCurrency("Amount")} placeholder="0.00" value={item.amount} onChangeText={(amount) => setDeduction(index, { amount })} editable={!locked} />
 						</View>
 						<IconButton kind="square" icon="trash" color={colors.danger} label="Remove deduction" disabled={locked} onPress={() => change({ deductions: state.deductions.filter((_, position) => position !== index) })} />
 					</View>

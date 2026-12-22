@@ -30,7 +30,12 @@ jest.mock("react-native-keyboard-controller", () => ({
 	...require("react-native-keyboard-controller/jest"),
 	useReanimatedKeyboardAnimation: () => ({ height: { value: 0 }, progress: { value: 0 } }),
 }))
-jest.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: ({ children }: { children: unknown }) => children, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }))
+jest.mock("react-native-safe-area-context", () => {
+	const { createContext, useContext } = jest.requireActual<typeof import("react")>("react")
+	// readable and overridable like the real library
+	const SafeAreaInsetsContext = createContext({ top: 0, right: 0, bottom: 0, left: 0 })
+	return { SafeAreaInsetsContext, SafeAreaProvider: ({ children }: { children: unknown }) => children, useSafeAreaInsets: () => useContext(SafeAreaInsetsContext) }
+})
 jest.mock("react-native-share", () => ({ __esModule: true, default: { open: jest.fn(), shareSingle: jest.fn() }, Social: { Whatsapp: "whatsapp" } }))
 jest.mock("react-native-webview", () => ({ WebView: "WebView" }))
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: true }), addNetworkStateListener: () => ({ remove: () => undefined }) }))

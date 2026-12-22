@@ -18,5 +18,6 @@ type User struct {
 	// PasswordChangedAt changes on every password change/reset and signs out older sessions.
 	PasswordChangedAt *time.Time `json:"-"`
 	CreatedBy         *uint      `json:"-"`
+	LastLoginAt       *time.Time `json:"-"`
 	CreatedAt         time.Time  `json:"created_at"`
 }

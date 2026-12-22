@@ -3,7 +3,7 @@ const expo = require("eslint-config-expo/flat")
 
 module.exports = defineConfig([
 	expo,
-	{ ignores: ["android/**", "ios/**", "dist/**", ".expo/**"] },
+	{ ignores: ["android/**", "ios/**", "dist/**", ".expo/**", "superadmin-web/**"] },
 	{
 		files: ["**/*.ts", "**/*.tsx"],
 		rules: {

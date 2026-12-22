@@ -41,20 +41,21 @@ const dashboardTotalsSQL = `SELECT COALESCE(SUM(total), 0) AS total_billed,
 	COALESCE(SUM(total - paid_amount) FILTER (WHERE status NOT IN ('paid', 'cancelled', 'closed') AND due_date < @today), 0) AS overdue,
 	COUNT(*) AS invoice_count,
 	COUNT(*) FILTER (WHERE issue_date >= date_trunc('month', CAST(@today AS date))) AS invoices_this_month
-	FROM invoices WHERE currency = @currency AND status <> 'cancelled'`
+	FROM invoices WHERE business_id = @business AND currency = @currency AND status <> 'cancelled'`
 
 const dashboardMonthlySQL = `SELECT to_char(m.month, 'YYYY-MM') AS month,
-	COALESCE((SELECT SUM(i.total) FROM invoices i WHERE i.currency = @currency AND i.status <> 'cancelled' AND date_trunc('month', i.issue_date) = m.month), 0) AS billed,
-	COALESCE((SELECT SUM(p.amount) FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.currency = @currency AND i.status <> 'cancelled' AND date_trunc('month', p.paid_on) = m.month), 0) AS received
+	COALESCE((SELECT SUM(i.total) FROM invoices i WHERE i.business_id = @business AND i.currency = @currency AND i.status <> 'cancelled' AND date_trunc('month', i.issue_date) = m.month), 0) AS billed,
+	COALESCE((SELECT SUM(p.amount) FROM payments p JOIN invoices i ON i.business_id = p.business_id AND i.id = p.invoice_id WHERE p.business_id = @business AND i.currency = @currency AND i.status <> 'cancelled' AND date_trunc('month', p.paid_on) = m.month), 0) AS received
 	FROM generate_series(date_trunc('month', CAST(@today AS date)) - interval '5 months', date_trunc('month', CAST(@today AS date)), interval '1 month') AS m(month)
 	ORDER BY m.month`
 
 const dashboardModesSQL = `SELECT p.mode AS mode, SUM(p.amount) AS amount, COUNT(*) AS count
-	FROM payments p JOIN invoices i ON i.id = p.invoice_id
-	WHERE i.currency = @currency AND i.status <> 'cancelled' GROUP BY p.mode ORDER BY amount DESC`
+	FROM payments p JOIN invoices i ON i.business_id = p.business_id AND i.id = p.invoice_id
+	WHERE p.business_id = @business AND i.currency = @currency AND i.status <> 'cancelled' GROUP BY p.mode ORDER BY amount DESC`
 
 func GetDashboard(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
+	today := todayOf(c)
 	currency := c.QueryParam("currency")
 	var totals DashboardTotals
 	var monthly []MonthlyRow
@@ -63,35 +64,35 @@ func GetDashboard(c echo.Context) error {
 	var recentPayments []PaymentRow
 	var customerCount int64
 	var activeCustomerCount int64
-	today := Today().Format(dateLayout)
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
+	if message := checkCurrency(c, &currency); message != "" {
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	if currency == "" {
-		currency = "AED"
+	if businessID == 0 {
+		return c.JSON(http.StatusUnauthorized, echo.Map{"success": false, "error": "Not found, Please check the login"})
 	}
-	if !Currencies[currency] {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Currency must be AED"})
-	}
-	args := []interface{}{sql.Named("currency", currency), sql.Named("today", today)}
+	// scope: every raw dashboard query filters on @business
+	args := []interface{}{sql.Named("business", businessID), sql.Named("currency", currency), sql.Named("today", today.Format(dateLayout))}
+	// scope: raw SQL filters on @business
 	if err := config.DB.Raw(dashboardTotalsSQL, args...).Scan(&totals).Error; err != nil {
 		log.Println("dashboard totals:", err)
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the dashboard totals"})
 	}
+	// scope: raw SQL filters on @business
 	if err := config.DB.Raw(dashboardMonthlySQL, args...).Scan(&monthly).Error; err != nil {
 		log.Println("dashboard monthly:", err)
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the monthly figures"})
 	}
+	// scope: raw SQL filters on @business
 	if err := config.DB.Raw(dashboardModesSQL, args...).Scan(&modes).Error; err != nil {
 		log.Println("dashboard modes:", err)
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the payment modes"})
 	}
-	config.DB.Model(&models.Customer{}).Count(&customerCount)
-	config.DB.Model(&models.Customer{}).Where("is_active = true").Count(&activeCustomerCount)
-	config.DB.Preload("Customer").Where("currency = ? AND status <> 'cancelled'", currency).Order("issue_date DESC, id DESC").Limit(5).Find(&recentInvoices)
-	paymentQuery(config.DB).Select(paymentSelect).Where("invoices.currency = ? AND invoices.status <> 'cancelled'", currency).Order("payments.paid_on DESC, payments.id DESC").Limit(5).Scan(&recentPayments)
+	config.DB.Scopes(ForBusiness(businessID, "customers")).Model(&models.Customer{}).Count(&customerCount)
+	config.DB.Scopes(ForBusiness(businessID, "customers")).Model(&models.Customer{}).Where("is_active = true").Count(&activeCustomerCount)
+	config.DB.Scopes(ForBusiness(businessID, "invoices")).Preload("Customer").Where("currency = ? AND status <> 'cancelled'", currency).Order("issue_date DESC, id DESC").Limit(5).Find(&recentInvoices)
+	paymentQuery(config.DB.Scopes(ForBusiness(businessID, "payments"))).Select(paymentSelect).Where("invoices.currency = ? AND invoices.status <> 'cancelled'", currency).Order("payments.paid_on DESC, payments.id DESC").Limit(5).Scan(&recentPayments)
 	for i := range recentInvoices {
-		MarkOverdue(&recentInvoices[i])
+		MarkOverdue(&recentInvoices[i], today)
 	}
 	// Financial overview (expenses and cash-basis net balance). The optional from_date/to_date apply only to this
 	// block; the existing totals above stay all-time as before.
@@ -116,7 +117,7 @@ func GetDashboard(c echo.Context) error {
 	// Company-wide expenses and net balance are only for users who may see them; the others get null.
 	var expenses *DashboardExpenses
 	if auth.Can(c, auth.PermDashboardFinance) {
-		result, err := dashboardExpenses(config.DB, currency, periodFrom, periodTo)
+		result, err := dashboardExpenses(config.DB, ExpenseFilter{BusinessID: businessID, Today: today, Currency: currency, From: periodFrom, To: periodTo})
 		if err != nil {
 			log.Println("dashboard expenses:", err)
 			return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the expense figures"})

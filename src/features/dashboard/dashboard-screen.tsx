@@ -2,7 +2,7 @@ import { router } from "expo-router"
 import { useMemo } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 
-import { dubaiHour } from "@/core/utils/format"
+import { businessHour } from "@/core/utils/format"
 import { periodLabel, periodRange } from "@/core/utils/period"
 import type { PeriodKey } from "@/core/utils/period"
 import { useDashboard, useRefreshOnFocus } from "@/hooks/queries"
@@ -18,7 +18,7 @@ import { RecentCard } from "./dashboard-activity"
 import { CollectionCard, DashboardHero } from "./dashboard-summary"
 
 function greeting(): string {
-	const hour = dubaiHour()
+	const hour = businessHour()
 	if (hour < 12) return "Good morning"
 	return hour < 17 ? "Good afternoon" : "Good evening"
 }

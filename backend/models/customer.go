@@ -4,6 +4,7 @@ import "time"
 
 type Customer struct {
 	ID              uint      `json:"id" gorm:"primaryKey"`
+	BusinessID      uint      `json:"-"`
 	Name            string    `json:"name"`
 	Company         string    `json:"company"`
 	Phone           string    `json:"phone"`

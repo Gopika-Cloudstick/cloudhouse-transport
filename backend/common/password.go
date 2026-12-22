@@ -86,3 +86,14 @@ func randomChar(set string) (byte, error) {
 	}
 	return set[n.Int64()], nil
 }
+
+// MinPlatformPasswordLength is longer than for app users: a platform admin can reach every business.
+const MinPlatformPasswordLength = 12
+
+// PlatformPasswordError is PasswordError with the longer minimum for platform console admins.
+func PlatformPasswordError(password, email string) string {
+	if len([]rune(password)) < MinPlatformPasswordLength {
+		return "Password must be at least 12 characters"
+	}
+	return PasswordError(password, email)
+}

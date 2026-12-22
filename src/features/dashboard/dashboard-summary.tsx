@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from "react-native"
 
 import type { Dashboard, DashboardExpenses } from "@/core/types/dashboard-types"
-import { formatAmount, formatMoney, plural } from "@/core/utils/format"
+import { formatAmount, formatMoney, plural, currencyCode } from "@/core/utils/format"
 import type { PeriodKey } from "@/core/utils/period"
 import { colors, fonts } from "@/theme/theme"
 import { Icon } from "@/ui/icon"
@@ -55,7 +55,7 @@ function Figure({ label, value, divider = false, bad = false }: { label: string;
 		<View accessible accessibilityLabel={`${label}, ${value}`} style={[styles.figure, divider && styles.figureDivider]}>
 			<Txt v="caption">{label}</Txt>
 			<Txt v="amountS" numberOfLines={1} adjustsFontSizeToFit color={bad ? colors.danger : colors.ink} style={{ marginTop: 2 }}>
-				{value.replace("AED ", "")}
+				{value.replace(currencyCode() + " ", "")}
 			</Txt>
 		</View>
 	)

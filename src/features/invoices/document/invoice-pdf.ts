@@ -40,11 +40,11 @@ export function documentFonts(): Promise<DocumentFonts> {
 }
 
 /** Makes the PDF, named Invoice-<number>.pdf like on the web. */
-export async function createInvoicePdf(invoice: Invoice, company: CompanyDetails): Promise<File> {
+export async function createInvoicePdf(invoice: Invoice, company: CompanyDetails, logo?: string): Promise<File> {
 	const ios = Platform.OS === "ios"
 	// Without the fonts the page falls back to Arial/Helvetica: a slightly different look is better than no PDF.
 	const embedded = await documentFonts().catch(() => undefined)
-	const html = buildInvoiceHtml(invoice, company, { fonts: embedded, target: "print", scale: ios ? 0.75 : 1 })
+	const html = buildInvoiceHtml(invoice, company, { fonts: embedded, target: "print", scale: ios ? 0.75 : 1, logo })
 	// The PDF comes back as base64 and is written to our own folder. Moving the printed file is refused in Expo Go:
 	// expo-print writes it outside the folders this app may change there.
 	const printed = await Print.printToFileAsync({ html, base64: true, ...A4, ...(ios ? { margins: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN } } : { textZoom: 100 }) })

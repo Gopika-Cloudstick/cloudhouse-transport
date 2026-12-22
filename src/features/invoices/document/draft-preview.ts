@@ -1,3 +1,4 @@
+import { locale } from "@/core/locale"
 import { formTotals, lineValues } from "@/core/rules/invoice-rules"
 import type { InvoiceFormState } from "@/core/rules/invoice-rules"
 import type { Customer } from "@/core/types/customer-types"
@@ -33,7 +34,7 @@ export function toPreviewInvoice({ invoice, customer, vehicle, state }: Draft): 
 		customer,
 		vehicle_id: vehicle?.id ?? null,
 		vehicle,
-		currency: "AED",
+		currency: locale().currency,
 		issue_date: state.issueDate,
 		due_date: state.dueDate,
 		period_from: state.periodFrom || null,

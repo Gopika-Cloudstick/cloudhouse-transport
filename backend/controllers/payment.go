@@ -41,21 +41,21 @@ type PaymentRow struct {
 	Notes         string          `json:"notes"`
 }
 
+// paymentQuery lists payments with their invoice and customer. db must already be limited to one business
+// (ForBusiness on "payments"); the joins follow the composite keys, so they stay inside that business.
 func paymentQuery(db *gorm.DB) *gorm.DB {
+	// scope: callers pass a db scoped with ForBusiness on payments
 	return db.Table("payments").
-		Joins("JOIN invoices ON invoices.id = payments.invoice_id").
-		Joins("JOIN customers ON customers.id = invoices.customer_id")
+		Joins("JOIN invoices ON invoices.business_id = payments.business_id AND invoices.id = payments.invoice_id").
+		Joins("JOIN customers ON customers.business_id = invoices.business_id AND customers.id = invoices.customer_id")
 }
 
 func CreatePayment(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	invoiceID, idErr := strconv.Atoi(c.Param("invoice_id"))
 	var input PaymentInput
 	var invoice models.Invoice
 	var payment models.Payment
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid invoice"})
 	}
@@ -74,16 +74,16 @@ func CreatePayment(c echo.Context) error {
 	bankName := ""
 	if requested := strings.Join(strings.Fields(input.BankName), " "); requested != "" && BankModes[input.Mode] {
 		var bank models.Bank
-		if err := config.DB.Where("lower(name) = lower(?)", requested).First(&bank).Error; err != nil {
+		if err := config.DB.Scopes(ForBusiness(businessID, "banks")).Where("lower(name) = lower(?)", requested).First(&bank).Error; err != nil {
 			return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "The selected bank is not in the list. Please choose another bank"})
 		}
 		bankName = bank.Name
 	}
-	if dateErr != nil || paidOn.After(Today()) {
+	if dateErr != nil || paidOn.After(todayOf(c)) {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Payment date is required and cannot be in the future"})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, invoiceID).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, invoiceID).Error; err != nil {
 			return &TxError{Status: http.StatusNotFound, Message: "Invoice not found"}
 		}
 		if invoice.Status == "cancelled" {
@@ -103,14 +103,14 @@ func CreatePayment(c echo.Context) error {
 			return &TxError{Status: http.StatusBadRequest, Message: fmt.Sprintf("Amount is more than the balance due (%s %s)", invoice.Currency, balance.StringFixed(2))}
 		}
 		payment = models.Payment{
-			InvoiceID: invoice.ID, Amount: amount, PaidOn: paidOn, Mode: input.Mode, BankName: bankName,
+			BusinessID: businessID, InvoiceID: invoice.ID, Amount: amount, PaidOn: paidOn, Mode: input.Mode, BankName: bankName,
 			Reference: strings.TrimSpace(input.Reference), Notes: strings.TrimSpace(input.Notes),
 		}
-		if err := tx.Create(&payment).Error; err != nil {
+		if err := tx.Create(&payment).Error; err != nil { // scope: payment.BusinessID set above
 			return err
 		}
 		paid := invoice.PaidAmount.Add(amount)
-		return tx.Model(&invoice).Updates(map[string]interface{}{"paid_amount": paid, "status": InvoiceStatus(invoice.Total, paid)}).Error
+		return tx.Scopes(ForBusiness(businessID, "invoices")).Model(&invoice).Updates(map[string]interface{}{"paid_amount": paid, "status": InvoiceStatus(invoice.Total, paid)}).Error
 	})
 	if err != nil {
 		return txFailure(c, err, "Failed to record the payment, please try again")
@@ -119,21 +119,18 @@ func CreatePayment(c echo.Context) error {
 }
 
 func DeletePayment(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var payment models.Payment
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid payment"})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.First(&payment, id).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "payments")).First(&payment, id).Error; err != nil {
 			return &TxError{Status: http.StatusNotFound, Message: "Payment not found"}
 		}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, payment.InvoiceID).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, payment.InvoiceID).Error; err != nil {
 			return err
 		}
 		if invoice.Status == "closed" {
@@ -143,14 +140,14 @@ func DeletePayment(c echo.Context) error {
 		if paid.IsNegative() {
 			paid = decimal.Zero
 		}
-		if err := tx.Delete(&payment).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "payments")).Delete(&payment).Error; err != nil {
 			return err
 		}
 		status := InvoiceStatus(invoice.Total, paid)
 		if invoice.Status == "cancelled" {
 			status = "cancelled"
 		}
-		return tx.Model(&invoice).Updates(map[string]interface{}{"paid_amount": paid, "status": status}).Error
+		return tx.Scopes(ForBusiness(businessID, "invoices")).Model(&invoice).Updates(map[string]interface{}{"paid_amount": paid, "status": status}).Error
 	})
 	if err != nil {
 		return txFailure(c, err, "Failed to delete the payment, please try again")

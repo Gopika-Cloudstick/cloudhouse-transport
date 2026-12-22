@@ -11,7 +11,7 @@ import type { PaymentMode } from "@/core/types/api-types"
 import type { Invoice } from "@/core/types/invoice-types"
 import { confirmAction } from "@/core/utils/confirm"
 import { getErrorMessage } from "@/core/utils/error"
-import { customerLabel, formatAmount, formatMoney, todayInput } from "@/core/utils/format"
+import { customerLabel, formatAmount, formatMoney, todayInput, withCurrency } from "@/core/utils/format"
 import { invoiceBalance } from "@/core/utils/invoice-balance"
 import { round2 } from "@/core/utils/invoice-calc"
 import { showToast } from "@/core/utils/toast"
@@ -145,7 +145,7 @@ export function PaymentSheet({ invoice, onClose }: { invoice: Invoice; onClose: 
 			/>
 			<View>
 				{type === "full" ? (
-					<Field label="Amount (AED)">
+					<Field label={withCurrency("Amount")}>
 						<View accessible accessibilityLabel={`${formatMoney(balance)}, exact balance`} style={{ minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.ground, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
 							<Txt v="amountL" style={{ fontSize: 22 }}>
 								{formatAmount(balance)}
@@ -159,7 +159,7 @@ export function PaymentSheet({ invoice, onClose }: { invoice: Invoice; onClose: 
 				) : (
 					<NumberField
 						large
-						label="Amount (AED)"
+						label={withCurrency("Amount")}
 						autoFocus
 						value={amount}
 						editable={!locked}

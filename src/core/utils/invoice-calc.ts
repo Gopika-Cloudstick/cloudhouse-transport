@@ -1,3 +1,4 @@
+import { locale } from "@/core/locale"
 import { toDateInput } from "@/core/utils/format"
 
 // Exact money arithmetic, matching backend/controllers/invoice.go (shopspring/decimal, rounded half away from zero).
@@ -112,12 +113,16 @@ function wholeToWords(n: number): string {
 	return parts.join(" ")
 }
 
-/** "AED Six Thousand Eight Hundred Four Only", with fils when present ("... and Fifty Fils Only"). */
+/**
+ * "AED Six Thousand Eight Hundred Four Only", with the minor unit when present ("... and Fifty Fils Only"), in the
+ * business's currency.
+ */
 export function amountInWords(amount: number): string {
+	const { currency, minorName } = locale()
 	const value = Math.abs(round2(amount))
-	const dirhams = Math.floor(value)
-	const fils = Math.round((value - dirhams) * 100)
-	let text = "AED " + wholeToWords(dirhams)
-	if (fils > 0) text += " and " + wholeToWords(fils) + " Fils"
+	const whole = Math.floor(value)
+	const minor = Math.round((value - whole) * 100)
+	let text = currency + " " + wholeToWords(whole)
+	if (minor > 0) text += " and " + wholeToWords(minor) + (minorName ? " " + minorName : "")
 	return (amount < 0 ? "Minus " : "") + text + " Only"
 }

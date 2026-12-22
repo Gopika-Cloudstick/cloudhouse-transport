@@ -19,7 +19,7 @@ export interface PeriodRange {
 }
 
 /**
- * The dates of a period, as YYYY-MM-DD in Dubai time (the server's clock). Weeks start on Monday, like the server's
+ * The dates of a period, as YYYY-MM-DD in the business's time zone (the server's clock). Weeks start on Monday, like the server's
  * weekly grouping. "custom" uses the given dates; "all" has no bounds.
  */
 export function periodRange(period: PeriodKey, customFrom = "", customTo = ""): PeriodRange {

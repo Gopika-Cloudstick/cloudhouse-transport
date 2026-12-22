@@ -52,7 +52,7 @@ type invoiceDates struct {
 	PeriodFrom, PeriodTo *time.Time
 }
 
-func checkInvoiceInput(input *InvoiceInput) (invoiceDates, string) {
+func checkInvoiceInput(c echo.Context, input *InvoiceInput) (invoiceDates, string) {
 	var dates invoiceDates
 	input.Notes = strings.TrimSpace(input.Notes)
 	input.RefNumber = strings.TrimSpace(input.RefNumber)
@@ -62,8 +62,8 @@ func checkInvoiceInput(input *InvoiceInput) (invoiceDates, string) {
 	if input.CustomerID == 0 {
 		return dates, "Please select a customer"
 	}
-	if !Currencies[input.Currency] {
-		return dates, "Currency must be AED"
+	if message := checkCurrency(c, &input.Currency); message != "" {
+		return dates, message
 	}
 	issue, issueErr := ParseDate(input.IssueDate)
 	due, dueErr := ParseDate(input.DueDate)
@@ -176,6 +176,7 @@ func saveDeductions(tx *gorm.DB, invoiceID uint, deductions []models.InvoiceDedu
 	for i := range deductions {
 		deductions[i].InvoiceID = invoiceID
 	}
+	// scope: deductions belong to an invoice of this business
 	return tx.Create(&deductions).Error
 }
 
@@ -188,28 +189,26 @@ func txFailure(c echo.Context, err error, fallback string) error {
 }
 
 func CreateInvoice(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
+	today := todayOf(c)
 	var input InvoiceInput
 	var customer models.Customer
 	var vehicle models.Vehicle
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if err := c.Bind(&input); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid input"})
 	}
-	dates, message := checkInvoiceInput(&input)
+	dates, message := checkInvoiceInput(c, &input)
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	if err := config.DB.Where("id = ? AND is_active = true", input.CustomerID).First(&customer).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).Where("id = ? AND is_active = true", input.CustomerID).First(&customer).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Customer not found or inactive"})
 	}
 	if input.VehicleID == 0 {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Please select a vehicle"})
 	}
-	if err := config.DB.Where("id = ? AND customer_id = ?", input.VehicleID, customer.ID).First(&vehicle).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "vehicles")).Where("id = ? AND customer_id = ?", input.VehicleID, customer.ID).First(&vehicle).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "The selected vehicle does not belong to this customer"})
 	}
 	items, subtotal, taxTotal, message := buildInvoiceItems(input.Items)
@@ -221,24 +220,24 @@ func CreateInvoice(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		number, err := NextInvoiceNumber(tx)
+		number, err := NextInvoiceNumber(tx, businessID, today)
 		if err != nil {
 			return err
 		}
 		invoice = models.Invoice{
-			InvoiceNumber: number, CustomerID: customer.ID, VehicleID: &vehicle.ID, Currency: input.Currency, IssueDate: dates.Issue, DueDate: dates.Due,
+			BusinessID: businessID, InvoiceNumber: number, CustomerID: customer.ID, VehicleID: &vehicle.ID, Currency: input.Currency, IssueDate: dates.Issue, DueDate: dates.Due,
 			PeriodFrom: dates.PeriodFrom, PeriodTo: dates.PeriodTo, RefNumber: input.RefNumber, Attention: input.Attention,
 			ProjectName: input.ProjectName, PaymentTerms: input.PaymentTerms,
 			Subtotal: subtotal, TaxTotal: taxTotal, DeductionTotal: deductionTotal, Total: subtotal.Add(taxTotal).Sub(deductionTotal), PaidAmount: decimal.Zero,
 			Status: "unpaid", Notes: input.Notes,
 		}
-		if err := tx.Omit(clause.Associations).Create(&invoice).Error; err != nil {
+		if err := tx.Omit(clause.Associations).Create(&invoice).Error; err != nil { // scope: invoice.BusinessID set above
 			return err
 		}
 		for i := range items {
 			items[i].InvoiceID = invoice.ID
 		}
-		if err := tx.Create(&items).Error; err != nil {
+		if err := tx.Create(&items).Error; err != nil { // scope: items belong to the invoice created above
 			return err
 		}
 		return saveDeductions(tx, invoice.ID, deductions)
@@ -246,14 +245,15 @@ func CreateInvoice(c echo.Context) error {
 	if err != nil {
 		return txFailure(c, err, "Failed to create the invoice, please try again")
 	}
-	config.DB.Preload("Customer").Preload("Vehicle").Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).
+	config.DB.Scopes(ForBusiness(businessID, "invoices")).Preload("Customer").Preload("Vehicle").Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).
 		Preload("Deductions", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).First(&invoice, invoice.ID)
-	MarkOverdue(&invoice)
+	MarkOverdue(&invoice, today)
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Invoice created successfully", "data": invoice})
 }
 
 func ListInvoices(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
+	today := todayOf(c)
 	page, limit := PageParams(c.QueryParam("page"), c.QueryParam("limit"))
 	search := strings.TrimSpace(c.QueryParam("search"))
 	status := c.QueryParam("status")
@@ -263,21 +263,19 @@ func ListInvoices(c echo.Context) error {
 	toDate := c.QueryParam("to_date")
 	var invoices []models.Invoice
 	var total int64
-	today := Today().Format(dateLayout)
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
-	query := config.DB.Model(&models.Invoice{}).Joins("JOIN customers ON customers.id = invoices.customer_id").Joins("LEFT JOIN vehicles ON vehicles.id = invoices.vehicle_id")
+	query := config.DB.Scopes(ForBusiness(businessID, "invoices")).Model(&models.Invoice{}).
+		Joins("JOIN customers ON customers.business_id = invoices.business_id AND customers.id = invoices.customer_id").
+		Joins("LEFT JOIN vehicles ON vehicles.business_id = invoices.business_id AND vehicles.id = invoices.vehicle_id")
 	if search != "" {
 		pattern := "%" + search + "%"
 		query = query.Where("(invoices.invoice_number ILIKE ? OR customers.name ILIKE ? OR customers.company ILIKE ? OR vehicles.vehicle_number ILIKE ?)", pattern, pattern, pattern, pattern)
 	}
 	if status == "overdue" {
-		query = query.Where("invoices.status NOT IN ('paid', 'cancelled', 'closed') AND invoices.due_date < ?", today)
+		query = query.Where("invoices.status NOT IN ('paid', 'cancelled', 'closed') AND invoices.due_date < ?", today.Format(dateLayout))
 	} else if status == "unpaid" || status == "partial" || status == "paid" || status == "cancelled" || status == "closed" {
 		query = query.Where("invoices.status = ?", status)
 	}
-	if Currencies[currency] {
+	if currency != "" && currency == currencyOf(c) {
 		query = query.Where("invoices.currency = ?", currency)
 	}
 	if id, err := strconv.Atoi(customerID); err == nil && id > 0 {
@@ -298,7 +296,7 @@ func ListInvoices(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't list the invoices"})
 	}
 	for i := range invoices {
-		MarkOverdue(&invoices[i])
+		MarkOverdue(&invoices[i], today)
 	}
 	return c.JSON(http.StatusOK, echo.Map{
 		"success": true,
@@ -307,16 +305,14 @@ func ListInvoices(c echo.Context) error {
 }
 
 func GetInvoiceById(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
+	today := todayOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid invoice"})
 	}
-	err := config.DB.Preload("Customer").Preload("Vehicle").
+	err := config.DB.Scopes(ForBusiness(businessID, "invoices")).Preload("Customer").Preload("Vehicle").
 		Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).
 		Preload("Deductions", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).
 		Preload("Payments", func(db *gorm.DB) *gorm.DB { return db.Order("paid_on ASC, id ASC") }).
@@ -324,35 +320,33 @@ func GetInvoiceById(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Invoice not found"})
 	}
-	MarkOverdue(&invoice)
+	MarkOverdue(&invoice, today)
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": invoice})
 }
 
 func UpdateInvoice(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
+	today := todayOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var input InvoiceInput
 	var customer models.Customer
 	var vehicle models.Vehicle
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid invoice"})
 	}
 	if err := c.Bind(&input); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid input"})
 	}
-	dates, message := checkInvoiceInput(&input)
+	dates, message := checkInvoiceInput(c, &input)
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	if err := config.DB.Where("id = ?", input.CustomerID).First(&customer).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).Where("id = ?", input.CustomerID).First(&customer).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Customer not found"})
 	}
 	if input.VehicleID != 0 {
-		if err := config.DB.Where("id = ? AND customer_id = ?", input.VehicleID, customer.ID).First(&vehicle).Error; err != nil {
+		if err := config.DB.Scopes(ForBusiness(businessID, "vehicles")).Where("id = ? AND customer_id = ?", input.VehicleID, customer.ID).First(&vehicle).Error; err != nil {
 			return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "The selected vehicle does not belong to this customer"})
 		}
 	}
@@ -365,7 +359,7 @@ func UpdateInvoice(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
 			return &TxError{Status: http.StatusNotFound, Message: "Invoice not found"}
 		}
 		newTotal := subtotal.Add(taxTotal).Sub(deductionTotal)
@@ -389,19 +383,20 @@ func UpdateInvoice(c echo.Context) error {
 		invoice.ProjectName, invoice.PaymentTerms = input.ProjectName, input.PaymentTerms
 		invoice.Subtotal, invoice.TaxTotal, invoice.DeductionTotal, invoice.Total, invoice.Notes = subtotal, taxTotal, deductionTotal, newTotal, input.Notes
 		invoice.Status = InvoiceStatus(newTotal, invoice.PaidAmount)
+		// scope: invoice items and deductions have no business_id; they are reached only through the invoice loaded above
 		if err := tx.Where("invoice_id = ?", invoice.ID).Delete(&models.InvoiceItem{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("invoice_id = ?", invoice.ID).Delete(&models.InvoiceDeduction{}).Error; err != nil {
+		if err := tx.Where("invoice_id = ?", invoice.ID).Delete(&models.InvoiceDeduction{}).Error; err != nil { // scope: see above
 			return err
 		}
-		if err := tx.Omit(clause.Associations).Save(&invoice).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Omit(clause.Associations).Save(&invoice).Error; err != nil {
 			return err
 		}
 		for i := range items {
 			items[i].InvoiceID = invoice.ID
 		}
-		if err := tx.Create(&items).Error; err != nil {
+		if err := tx.Create(&items).Error; err != nil { // scope: items belong to the invoice created above
 			return err
 		}
 		return saveDeductions(tx, invoice.ID, deductions)
@@ -409,33 +404,31 @@ func UpdateInvoice(c echo.Context) error {
 	if err != nil {
 		return txFailure(c, err, "Failed to update the invoice, please try again")
 	}
-	config.DB.Preload("Customer").Preload("Vehicle").Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).
+	config.DB.Scopes(ForBusiness(businessID, "invoices")).Preload("Customer").Preload("Vehicle").Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).
 		Preload("Deductions", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).First(&invoice, invoice.ID)
-	MarkOverdue(&invoice)
+	MarkOverdue(&invoice, today)
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Invoice updated successfully", "data": invoice})
 }
 
 func DeleteInvoice(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
+	today := todayOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid invoice"})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
 			return &TxError{Status: http.StatusNotFound, Message: "Invoice not found"}
 		}
-		if err := tx.Where("invoice_id = ?", id).Delete(&models.Payment{}).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "payments")).Where("invoice_id = ?", invoice.ID).Delete(&models.Payment{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&invoice).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Delete(&invoice).Error; err != nil {
 			return err
 		}
-		return ReleaseInvoiceNumber(tx)
+		return ReleaseInvoiceNumber(tx, businessID, today)
 	})
 	if err != nil {
 		return txFailure(c, err, "Failed to delete the invoice, please try again")
@@ -448,13 +441,10 @@ type CancelInput struct {
 }
 
 func CancelInvoice(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var input CancelInput
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid invoice"})
 	}
@@ -466,7 +456,7 @@ func CancelInvoice(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "The reason can be up to 200 characters"})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
 			return &TxError{Status: http.StatusNotFound, Message: "Invoice not found"}
 		}
 		if invoice.Status == "cancelled" {
@@ -475,7 +465,7 @@ func CancelInvoice(c echo.Context) error {
 		if invoice.Status == "closed" {
 			return &TxError{Status: http.StatusConflict, Message: "A closed invoice cannot be cancelled. Reopen it first"}
 		}
-		return tx.Model(&invoice).Updates(map[string]interface{}{"status": "cancelled", "cancelled_at": time.Now().UTC(), "cancel_reason": reason}).Error
+		return tx.Scopes(ForBusiness(businessID, "invoices")).Model(&invoice).Updates(map[string]interface{}{"status": "cancelled", "cancelled_at": time.Now().UTC(), "cancel_reason": reason}).Error
 	})
 	if err != nil {
 		return txFailure(c, err, "Failed to cancel the invoice, please try again")
@@ -484,23 +474,20 @@ func CancelInvoice(c echo.Context) error {
 }
 
 func ReopenInvoice(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid invoice"})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
 			return &TxError{Status: http.StatusNotFound, Message: "Invoice not found"}
 		}
 		if invoice.Status != "cancelled" && invoice.Status != "closed" {
 			return &TxError{Status: http.StatusConflict, Message: "Only a cancelled or closed invoice can be reopened"}
 		}
-		return tx.Model(&invoice).Updates(map[string]interface{}{
+		return tx.Scopes(ForBusiness(businessID, "invoices")).Model(&invoice).Updates(map[string]interface{}{
 			"status": InvoiceStatus(invoice.Total, invoice.PaidAmount), "cancelled_at": nil, "cancel_reason": "",
 			"closed_at": nil, "close_note": "", "written_off": decimal.Zero,
 		}).Error
@@ -517,13 +504,10 @@ type CloseInput struct {
 
 // CloseInvoice settles an invoice that will not be paid in full: the remaining balance is written off.
 func CloseInvoice(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var input CloseInput
 	var invoice models.Invoice
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid invoice"})
 	}
@@ -535,7 +519,7 @@ func CloseInvoice(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "The note can be up to 200 characters"})
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Clauses(clause.Locking{Strength: "UPDATE"}).First(&invoice, id).Error; err != nil {
 			return &TxError{Status: http.StatusNotFound, Message: "Invoice not found"}
 		}
 		switch invoice.Status {
@@ -551,7 +535,7 @@ func CloseInvoice(c echo.Context) error {
 		if !invoice.PaidAmount.GreaterThan(decimal.Zero) {
 			return &TxError{Status: http.StatusConflict, Message: "No payment recorded yet. Cancel the invoice instead, or record a payment first"}
 		}
-		return tx.Model(&invoice).Updates(map[string]interface{}{"status": "closed", "closed_at": time.Now().UTC(), "close_note": note, "written_off": balance}).Error
+		return tx.Scopes(ForBusiness(businessID, "invoices")).Model(&invoice).Updates(map[string]interface{}{"status": "closed", "closed_at": time.Now().UTC(), "close_note": note, "written_off": balance}).Error
 	})
 	if err != nil {
 		return txFailure(c, err, "Failed to close the invoice, please try again")

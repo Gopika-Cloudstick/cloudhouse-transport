@@ -1,6 +1,7 @@
+import { resetLocale, setLocale } from "@/core/locale"
 import { initialFormState } from "@/core/rules/invoice-rules"
 import { toPreviewInvoice } from "@/features/invoices/document/draft-preview"
-import { buildInvoiceHtml } from "@/features/invoices/document/invoice-html"
+import { buildInvoiceHtml, safeLogo } from "@/features/invoices/document/invoice-html"
 import { company, customer, makeInvoice } from "./fixtures/invoice"
 
 const html = (patch = {}, target: "print" | "screen" = "print") => buildInvoiceHtml(makeInvoice(patch), company, { target })
@@ -8,6 +9,25 @@ const html = (patch = {}, target: "print" | "screen" = "print") => buildInvoiceH
 const words = (page: string) => page.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ ([,.])/g, "$1")
 
 describe("invoice document", () => {
+	it("prints the business's tax wording, currency, footer note and logo", () => {
+		const logo = "data:image/png;base64,iVBORw0KGgo="
+		setLocale({ id: 2, name: "R", code: "r", status: "active", currency: "SAR", currency_decimals: 2, currency_minor_name: "Halalas", timezone: "Asia/Riyadh", tax_label: "VAT", tax_id_label: "TRN", logo_updated_at: null })
+		try {
+			const raw = buildInvoiceHtml(makeInvoice({ currency: "SAR" }), { ...company, tax_label: "GST", tax_id_label: "GSTIN", invoice_footer_note: "Goods once sold are not returned" }, { target: "print", logo })
+			const page = words(raw)
+			for (const text of ["GSTIN : 123", "GSTIN : 100000000000001", "Unit Price (SAR)", "GST Rate", "GST Amount (SAR)", "Total GST SAR 5.00", "Total Including GST SAR 205.00", "In Words SAR Two Hundred Five Only", "Goods once sold are not returned"]) expect(page).toContain(text)
+			expect(page).not.toMatch(/\bVAT\b|\bTRN\b|AED/)
+			expect(raw).toContain(`<img class="logo" src="${logo}"`)
+		} finally {
+			resetLocale()
+		}
+	})
+	it("never puts anything but an image data URI in the page as the logo", () => {
+		for (const logo of ["javascript:alert(1)", "https://example.com/x.png", 'data:image/png;base64,AA"><script>', "data:image/svg+xml;base64,PHN2Zz4="]) {
+			expect(safeLogo(logo)).toBe("")
+			expect(buildInvoiceHtml(makeInvoice(), company, { target: "print", logo })).not.toContain("<img")
+		}
+	})
 	it("prints every detail of a tax invoice", () => {
 		const page = words(html({ ref_number: "R-9", attention: "Mr X", project_name: "Bridge", payment_terms: "Net 30", notes: "Thanks", period_from: "2026-11-01", period_to: "2026-11-30" }))
 		for (const text of ["TAX INVOICE", "Test Transport L.L.C", "Deira, Dubai", "Phone: 04 111 1111, 050 222 2222", "Email office@example.com", "TRN : 123", "Omar Test", "Al Quoz, Dubai", "Phone: 0510000001", "TRN : 100000000000001", "Attn: Mr X", "Project name: Bridge", "Invoice No: INV-2026-0001", "Invoice Date : 01-12-2026", "Invoice Due date : 31-12-2026", "Invoice period : 01-11-2026 to 30-11-2026", "Ref Number : R-9", "SL. No Description Quantity (Nos) Unit Price (AED) Discount VAT Rate Taxable value (AED) VAT Amount (AED) Gross Amount (AED)", "Transport to Sharjah", "Not included", "Taxable Amount AED 200.00", "Total VAT AED 5.00", "Total Including VAT AED 205.00", "In Words AED Two Hundred Five Only", "Payment terms: Net 30", "Notes: Thanks", "Please make all cheques payable to: BANK DETAILS: TEST TRANSPORT L.L.C Account No. 001 IBAN : AE00 Test Bank SWIFT CODE: TESTAEXX", "does not require a signature or company stamp"]) expect(page).toContain(text)

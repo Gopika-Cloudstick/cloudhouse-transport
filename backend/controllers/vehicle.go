@@ -22,18 +22,15 @@ type VehicleBatchInput struct {
 }
 
 func CreateVehicles(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	customerID, customerErr := strconv.Atoi(c.Param("customer_id"))
 	var input VehicleBatchInput
 	var customer models.Customer
 	var vehicles []models.Vehicle
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if customerErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid customer"})
 	}
-	if err := config.DB.First(&customer, customerID).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).First(&customer, customerID).Error; err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Customer not found"})
 	}
 	if err := c.Bind(&input); err != nil {
@@ -46,13 +43,13 @@ func CreateVehicles(c echo.Context) error {
 	if message != "" {
 		return c.JSON(status, echo.Map{"success": false, "error": message})
 	}
-	vehicles = BuildVehicles(customer.ID, input.Vehicles)
-	if owners := FindVehicleOwners(numbers, 0); len(owners) > 0 {
+	vehicles = BuildVehicles(businessID, customer.ID, input.Vehicles)
+	if owners := FindVehicleOwners(businessID, numbers, 0); len(owners) > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": VehicleOwnerMessage(owners[0], customer.ID)})
 	}
-	if err := config.DB.Create(&vehicles).Error; err != nil {
+	if err := config.DB.Create(&vehicles).Error; err != nil { // scope: every vehicle carries businessID (BuildVehicles)
 		// two people adding the same number at once: the unique index stops the second one
-		if owners := FindVehicleOwners(numbers, 0); len(owners) > 0 {
+		if owners := FindVehicleOwners(businessID, numbers, 0); len(owners) > 0 {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": VehicleOwnerMessage(owners[0], customer.ID)})
 		}
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to add the vehicles, please try again"})
@@ -61,19 +58,21 @@ func CreateVehicles(c echo.Context) error {
 }
 
 func ListVehicles(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	customerID, customerErr := strconv.Atoi(c.Param("customer_id"))
 	page, limit := PageParams(c.QueryParam("page"), c.QueryParam("limit"))
 	search := strings.TrimSpace(c.QueryParam("search"))
 	var vehicles []models.Vehicle
 	var total int64
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if customerErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid customer"})
 	}
-	query := config.DB.Model(&models.Vehicle{}).Where("customer_id = ?", customerID)
+	var owner int64
+	config.DB.Scopes(ForBusiness(businessID, "customers")).Model(&models.Customer{}).Where("id = ?", customerID).Count(&owner)
+	if owner == 0 {
+		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Customer not found"})
+	}
+	query := config.DB.Scopes(ForBusiness(businessID, "vehicles")).Model(&models.Vehicle{}).Where("customer_id = ?", customerID)
 	if search != "" {
 		pattern := "%" + search + "%"
 		query = query.Where("(vehicle_number ILIKE ? OR vehicle_type ILIKE ? OR model ILIKE ?)", pattern, pattern, pattern)
@@ -93,18 +92,15 @@ func ListVehicles(c echo.Context) error {
 }
 
 func UpdateVehicle(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	customerID, customerErr := strconv.Atoi(c.Param("customer_id"))
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var input VehicleInput
 	var vehicle models.Vehicle
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if customerErr != nil || idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid vehicle"})
 	}
-	if err := config.DB.Where("id = ? AND customer_id = ?", id, customerID).First(&vehicle).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "vehicles")).Where("id = ? AND customer_id = ?", id, customerID).First(&vehicle).Error; err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Vehicle not found"})
 	}
 	if err := c.Bind(&input); err != nil {
@@ -113,12 +109,12 @@ func UpdateVehicle(c echo.Context) error {
 	if message := cleanVehicleInput(&input); message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	if owners := FindVehicleOwners([]string{input.VehicleNumber}, vehicle.ID); len(owners) > 0 {
+	if owners := FindVehicleOwners(businessID, []string{input.VehicleNumber}, vehicle.ID); len(owners) > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": VehicleOwnerMessage(owners[0], vehicle.CustomerID)})
 	}
 	vehicle.VehicleNumber, vehicle.VehicleType, vehicle.Model = input.VehicleNumber, input.VehicleType, input.Model
-	if err := config.DB.Save(&vehicle).Error; err != nil {
-		if owners := FindVehicleOwners([]string{input.VehicleNumber}, vehicle.ID); len(owners) > 0 {
+	if err := config.DB.Scopes(ForBusiness(businessID, "vehicles")).Save(&vehicle).Error; err != nil {
+		if owners := FindVehicleOwners(businessID, []string{input.VehicleNumber}, vehicle.ID); len(owners) > 0 {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": VehicleOwnerMessage(owners[0], vehicle.CustomerID)})
 		}
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to update the vehicle, please try again"})
@@ -127,25 +123,22 @@ func UpdateVehicle(c echo.Context) error {
 }
 
 func DeleteVehicle(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	customerID, customerErr := strconv.Atoi(c.Param("customer_id"))
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var vehicle models.Vehicle
 	var invoiceCount int64
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if customerErr != nil || idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid vehicle"})
 	}
-	if err := config.DB.Where("id = ? AND customer_id = ?", id, customerID).First(&vehicle).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "vehicles")).Where("id = ? AND customer_id = ?", id, customerID).First(&vehicle).Error; err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Vehicle not found"})
 	}
-	config.DB.Model(&models.Invoice{}).Where("vehicle_id = ?", id).Count(&invoiceCount)
+	config.DB.Scopes(ForBusiness(businessID, "invoices")).Model(&models.Invoice{}).Where("vehicle_id = ?", id).Count(&invoiceCount)
 	if invoiceCount > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "Cannot delete: this vehicle is used in invoices"})
 	}
-	if err := config.DB.Delete(&vehicle).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "vehicles")).Delete(&vehicle).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to delete the vehicle, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Vehicle deleted successfully"})
@@ -159,16 +152,13 @@ type VehicleCheckInput struct {
 
 // CheckVehicles tells the forms, before they save, which of the typed vehicle numbers are already registered (to this or another customer).
 func CheckVehicles(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	var input VehicleCheckInput
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if err := c.Bind(&input); err != nil || len(input.Numbers) > 50 {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid input"})
 	}
 	conflicts := []echo.Map{}
-	for _, owner := range FindVehicleOwners(input.Numbers, input.ExcludeVehicleID) {
+	for _, owner := range FindVehicleOwners(businessID, input.Numbers, input.ExcludeVehicleID) {
 		conflicts = append(conflicts, echo.Map{
 			"vehicle_number": owner.VehicleNumber,
 			"message":        VehicleOwnerMessage(owner, input.CustomerID),
