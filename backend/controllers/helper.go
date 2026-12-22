@@ -27,8 +27,6 @@ func (e *TxError) Error() string {
 	return e.Message
 }
 
-var Currencies = map[string]bool{"AED": true}
-
 var PaymentModes = map[string]bool{
 	"Cash": true, "UPI": true, "Card": true, "Bank Transfer": true,
 }
@@ -74,12 +72,6 @@ func likePattern(text string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
 }
 
-func FindActiveUser(userID string) (models.User, error) {
-	var user models.User
-	err := config.DB.Where("id = ? AND is_active = true", userID).First(&user).Error
-	return user, err
-}
-
 func InvoiceStatus(total, paid decimal.Decimal) string {
 	if paid.GreaterThanOrEqual(total) {
 		return "paid"
@@ -90,13 +82,9 @@ func InvoiceStatus(total, paid decimal.Decimal) string {
 	return "unpaid"
 }
 
-func Today() time.Time {
-	now := time.Now().In(time.FixedZone("Dubai", 4*60*60))
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-func MarkOverdue(invoice *models.Invoice) {
-	invoice.IsOverdue = invoice.Status != "paid" && invoice.Status != "cancelled" && invoice.Status != "closed" && invoice.DueDate.Before(Today())
+// MarkOverdue sets IsOverdue; today is the date in the business's time zone (todayOf).
+func MarkOverdue(invoice *models.Invoice, today time.Time) {
+	invoice.IsOverdue = invoice.Status != "paid" && invoice.Status != "cancelled" && invoice.Status != "closed" && invoice.DueDate.Before(today)
 }
 
 func FormatInvoiceNumber(prefix string, includeYear bool, padding int, number int64, year int) string {
@@ -111,19 +99,20 @@ func FormatInvoiceNumber(prefix string, includeYear bool, padding int, number in
 	return strings.Join(parts, "-")
 }
 
-// ReleaseInvoiceNumber rolls the counter back while the most recently issued
+// ReleaseInvoiceNumber rolls the business's counter back while the most recently issued
 // number no longer exists, so deleting the latest invoice(s) lets the next
 // invoice reuse that number and the sequence stays gapless at the end.
-func ReleaseInvoiceNumber(tx *gorm.DB) error {
+// today is the date in the business's time zone (for the year in the number).
+func ReleaseInvoiceNumber(tx *gorm.DB, businessID uint, today time.Time) error {
 	var setting models.Setting
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&setting, 1).Error; err != nil {
+	if err := tx.Scopes(ForBusiness(businessID, "settings")).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&setting).Error; err != nil {
 		return err
 	}
 	next := setting.NextInvoiceNumber
 	for next > 1 {
-		last := FormatInvoiceNumber(setting.InvoicePrefix, setting.InvoiceIncludeYear, setting.InvoicePadding, next-1, Today().Year())
+		last := FormatInvoiceNumber(setting.InvoicePrefix, setting.InvoiceIncludeYear, setting.InvoicePadding, next-1, today.Year())
 		var exists int64
-		if err := tx.Model(&models.Invoice{}).Where("invoice_number = ?", last).Count(&exists).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Model(&models.Invoice{}).Where("invoice_number = ?", last).Count(&exists).Error; err != nil {
 			return err
 		}
 		if exists > 0 {
@@ -134,21 +123,27 @@ func ReleaseInvoiceNumber(tx *gorm.DB) error {
 	if next == setting.NextInvoiceNumber {
 		return nil
 	}
-	return tx.Model(&models.Setting{}).Where("id = 1").Updates(map[string]interface{}{"next_invoice_number": next, "updated_at": time.Now().UTC()}).Error
+	return tx.Scopes(ForBusiness(businessID, "settings")).Model(&models.Setting{}).Updates(map[string]interface{}{"next_invoice_number": next, "updated_at": time.Now().UTC()}).Error
 }
 
-func NextInvoiceNumber(tx *gorm.DB) (string, error) {
+// NextInvoiceNumber takes the next free number from the business's own counter (locked by the UPDATE until the
+// invoice transaction ends). today is the date in the business's time zone (for the year in the number).
+func NextInvoiceNumber(tx *gorm.DB, businessID uint, today time.Time) (string, error) {
+	if businessID == 0 {
+		return "", errNoBusiness
+	}
 	for attempt := 0; attempt < 100; attempt++ {
 		var setting models.Setting
-		if err := tx.Raw("UPDATE settings SET next_invoice_number = next_invoice_number + 1, updated_at = NOW() WHERE id = 1 RETURNING *").Scan(&setting).Error; err != nil {
+		// scope: the business_id parameter limits the UPDATE to this business's settings row
+		if err := tx.Raw("UPDATE settings SET next_invoice_number = next_invoice_number + 1, updated_at = NOW() WHERE business_id = ? RETURNING *", businessID).Scan(&setting).Error; err != nil {
 			return "", err
 		}
-		if setting.ID == 0 {
+		if setting.BusinessID == 0 {
 			return "", errors.New("settings row is missing")
 		}
-		number := FormatInvoiceNumber(setting.InvoicePrefix, setting.InvoiceIncludeYear, setting.InvoicePadding, setting.NextInvoiceNumber-1, Today().Year())
+		number := FormatInvoiceNumber(setting.InvoicePrefix, setting.InvoiceIncludeYear, setting.InvoicePadding, setting.NextInvoiceNumber-1, today.Year())
 		var taken int64
-		if err := tx.Model(&models.Invoice{}).Where("invoice_number = ?", number).Count(&taken).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "invoices")).Model(&models.Invoice{}).Where("invoice_number = ?", number).Count(&taken).Error; err != nil {
 			return "", err
 		}
 		if taken == 0 {
@@ -214,9 +209,10 @@ func (o VehicleOwner) Label() string {
 	return o.Name
 }
 
-// FindVehicleOwners returns every given vehicle number that is already registered to a customer (ignoring case and
-// surrounding spaces), except the vehicle excludeID (pass 0 to exclude none). Vehicle numbers are unique across all customers.
-func FindVehicleOwners(numbers []string, excludeID uint) []VehicleOwner {
+// FindVehicleOwners returns every given vehicle number that is already registered to a customer of the business
+// (ignoring case and surrounding spaces), except the vehicle excludeID (pass 0 to exclude none). Vehicle numbers are
+// unique across the customers of one business; another business may register the same number.
+func FindVehicleOwners(businessID uint, numbers []string, excludeID uint) []VehicleOwner {
 	owners := []VehicleOwner{}
 	keys := make([]string, 0, len(numbers))
 	for _, number := range numbers {
@@ -227,9 +223,9 @@ func FindVehicleOwners(numbers []string, excludeID uint) []VehicleOwner {
 	if len(keys) == 0 {
 		return owners
 	}
-	query := config.DB.Table("vehicles AS v").
+	query := config.DB.Scopes(ForBusiness(businessID, "v")).Table("vehicles AS v").
 		Select("UPPER(TRIM(v.vehicle_number)) AS vehicle_number, v.customer_id AS customer_id, c.name AS name, c.company AS company").
-		Joins("JOIN customers AS c ON c.id = v.customer_id").
+		Joins("JOIN customers AS c ON c.business_id = v.business_id AND c.id = v.customer_id").
 		Where("UPPER(TRIM(v.vehicle_number)) IN ?", keys)
 	if excludeID > 0 {
 		query = query.Where("v.id <> ?", excludeID)
@@ -246,10 +242,10 @@ func VehicleOwnerMessage(owner VehicleOwner, customerID uint) string {
 	return "Vehicle number " + owner.VehicleNumber + " is already registered to " + owner.Label()
 }
 
-func BuildVehicles(customerID uint, inputs []VehicleInput) []models.Vehicle {
+func BuildVehicles(businessID, customerID uint, inputs []VehicleInput) []models.Vehicle {
 	vehicles := make([]models.Vehicle, 0, len(inputs))
 	for _, in := range inputs {
-		vehicles = append(vehicles, models.Vehicle{CustomerID: customerID, VehicleNumber: in.VehicleNumber, VehicleType: in.VehicleType, Model: in.Model})
+		vehicles = append(vehicles, models.Vehicle{BusinessID: businessID, CustomerID: customerID, VehicleNumber: in.VehicleNumber, VehicleType: in.VehicleType, Model: in.Model})
 	}
 	return vehicles
 }

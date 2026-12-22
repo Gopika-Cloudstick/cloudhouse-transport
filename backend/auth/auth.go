@@ -13,6 +13,7 @@ import (
 
 	"cloudhouse-transport/config"
 	"cloudhouse-transport/models"
+	"cloudhouse-transport/modules"
 )
 
 var secret []byte
@@ -25,6 +26,8 @@ type CustomClaims struct {
 	// PasswordVersion is users.password_changed_at (unix microseconds, 0 when never changed) at the time the token was
 	// issued. Changing or resetting the password changes it, which signs out every older session.
 	PasswordVersion int64 `json:"pwv"`
+	// Impersonation is the support session of a login-as token (aud=support); never set on a normal token.
+	Impersonation uint `json:"imp,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -72,25 +75,53 @@ func forbidden(c echo.Context, message string) error {
 	return c.JSON(http.StatusForbidden, echo.Map{"success": false, "error": message})
 }
 
-// authenticate checks the token, that :user_id is the signed-in user, and that the account is still active and
-// has the same role and the same password as when the token was issued. On success the user is
-// stored in the request context (see CurrentUser).
+// authenticate checks the token, that :user_id is the signed-in user, that the account and its business membership
+// are still active with the same role and the same password as when the token was issued, and that the business may
+// be used. On success the user (with the role of their membership), the membership and the business are stored in
+// the request context (see CurrentUser, CurrentMembership, CurrentBusiness).
 func authenticate(c echo.Context) (models.User, error, bool) {
 	var user models.User
 	claims, err := ExtractClaims(c)
-	if err != nil {
+	// a token for another surface (the platform console) never opens business routes; a support token must say so
+	// in its audience, and only a support token may name a support session
+	support := len(claims.Audience) == 1 && claims.Audience[0] == SupportAudience
+	if err != nil || (len(claims.Audience) > 0 && !support) || (support != (claims.Impersonation != 0)) {
 		return user, unauthorized(c), false
 	}
 	if userID := c.Param("user_id"); userID != strconv.Itoa(claims.UserID) {
 		return user, forbidden(c, "You do not have access to this account"), false
 	}
-	if err := config.DB.Where("id = ? AND is_active = true", claims.UserID).First(&user).Error; err != nil {
-		return user, unauthorized(c), false
+	// a support session whose member was deactivated, moved or changed password ends at once
+	memberGone := func() error {
+		if support {
+			endSupportByID(claims.Impersonation, EndedByTargetChanged)
+		}
+		return unauthorized(c)
 	}
-	if user.Role != claims.Role || PasswordVersion(user) != claims.PasswordVersion || !CanSignIn(user.Role) {
-		return user, unauthorized(c), false
+	if err := config.DB.Where("id = ? AND is_active = true", claims.UserID).First(&user).Error; err != nil {
+		return user, memberGone(), false
+	}
+	membership, business, err := LoadMembership(user.ID)
+	if err != nil {
+		return user, memberGone(), false
+	}
+	if membership.Role != claims.Role || PasswordVersion(user) != claims.PasswordVersion || !CanSignIn(membership.Role) {
+		return user, memberGone(), false
+	}
+	if message := AccessError(business); message != "" {
+		if support {
+			endSupportByID(claims.Impersonation, EndedByBusinessBlocked)
+		}
+		return user, c.JSON(http.StatusUnauthorized, echo.Map{"success": false, "error": message}), false
+	}
+	user.Role = membership.Role
+	if support {
+		if failure, ok := authenticateSupport(c, claims, user, membership, business); !ok {
+			return user, failure, false
+		}
 	}
 	c.Set(contextUserKey, user)
+	setBusinessContext(c, membership, business)
 	return user, nil, true
 }
 
@@ -104,12 +135,15 @@ func UserMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-// Require allows signed-in users whose role has the permission.
+// Require allows signed-in users whose role has the permission, in a business that has the permission's module on.
 func Require(permission string) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			if _, failure, ok := authenticate(c); !ok {
 				return failure
+			}
+			if key := modules.ForPermission(permission); key != "" && !ModuleOn(c, key) {
+				return moduleOff(c, key)
 			}
 			if !Can(c, permission) {
 				return Forbidden(c)
@@ -119,15 +153,48 @@ func Require(permission string) echo.MiddlewareFunc {
 	}
 }
 
+// RequireModule allows signed-in users of a business that has the module on. Use it on routes whose handler checks
+// permissions itself (or needs none), so a turned-off module is blocked on the server for every route.
+func RequireModule(key string) echo.MiddlewareFunc {
+	if _, ok := modules.Get(key); !ok {
+		panic("auth.RequireModule: unknown module " + key)
+	}
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if _, failure, ok := authenticate(c); !ok {
+				return failure
+			}
+			if !ModuleOn(c, key) {
+				return moduleOff(c, key)
+			}
+			return next(c)
+		}
+	}
+}
+
+func moduleOff(c echo.Context, key string) error {
+	module, _ := modules.Get(key)
+	return forbidden(c, module.Name+" is turned off for your business")
+}
+
 // CurrentUser returns the user loaded by UserMiddleware or Require.
 func CurrentUser(c echo.Context) models.User {
 	user, _ := c.Get(contextUserKey).(models.User)
 	return user
 }
 
-// Can reports whether the signed-in user has the permission.
+// Can reports whether the signed-in user has the permission: their role allows it and its module is on for their
+// business.
 func Can(c echo.Context, permission string) bool {
+	if key := modules.ForPermission(permission); key != "" && !ModuleOn(c, key) {
+		return false
+	}
 	return RoleCan(CurrentUser(c).Role, permission)
+}
+
+// Permissions is what the signed-in user may do: their role's permissions whose module is on.
+func Permissions(c echo.Context) []string {
+	return modules.Filter(PermissionsFor(CurrentUser(c).Role), EnabledModules(c))
 }
 
 // Forbidden is the response for a missing permission.

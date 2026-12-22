@@ -1,3 +1,4 @@
+import { currencyCode } from "@/core/utils/format"
 import type { ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import type { StyleProp, ViewStyle } from "react-native"
@@ -23,7 +24,7 @@ export function HeroAmount({ whole, decimals, label, size = "hero" }: { whole: s
 	return (
 		<View accessible accessibilityLabel={label} style={styles.amountRow}>
 			<Txt color={colors.onInkMuted} style={[styles.currency, large && { fontSize: 15 }]}>
-				AED
+				{currencyCode()}
 			</Txt>
 			<Txt v={large ? "amountXL" : "hero"} color="#FFFFFF" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={styles.whole}>
 				{whole}

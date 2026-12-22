@@ -60,7 +60,7 @@ func TestExpenseAttachments(t *testing.T) {
 	adminID, token := createAdmin(t)
 	base := "/api/v1/users/" + strconv.Itoa(int(adminID)) + "/expense"
 	var category models.ExpenseCategory
-	if err := config.DB.Where("is_active = true").First(&category).Error; err != nil {
+	if err := config.DB.Where("business_id = 1 AND is_active = true").First(&category).Error; err != nil {
 		t.Fatal(err)
 	}
 	today := time.Now().In(time.FixedZone("Dubai", 4*3600)).Format("2006-01-02")

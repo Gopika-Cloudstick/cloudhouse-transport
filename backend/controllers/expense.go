@@ -50,8 +50,11 @@ const expenseSelect = `expenses.*, expense_categories.name AS category_name, cre
 	creator.is_active AS created_by_active, COALESCE(updater.name, '') AS updated_by_name,
 	(SELECT COUNT(*) FROM expense_attachments WHERE expense_attachments.expense_id = expenses.id) AS attachment_count`
 
-// ExpenseFilter narrows expenses. Every report (expense list, summary, dashboard) uses the same filter code.
+// ExpenseFilter narrows expenses. Every report (expense list, summary, dashboard) uses the same filter code, which
+// always limits the rows to BusinessID. Today is the date in the business's time zone.
 type ExpenseFilter struct {
+	BusinessID uint
+	Today      time.Time
 	Currency   string
 	From, To   *time.Time
 	CategoryID int
@@ -85,13 +88,15 @@ type ExpenseSummary struct {
 }
 
 func expenseQuery(db *gorm.DB) *gorm.DB {
+	// scope: callers pass a scoped db or use applyExpenseFilter
 	return db.Table("expenses").
-		Joins("JOIN expense_categories ON expense_categories.id = expenses.category_id").
+		Joins("JOIN expense_categories ON expense_categories.business_id = expenses.business_id AND expense_categories.id = expenses.category_id").
 		Joins("JOIN users AS creator ON creator.id = expenses.created_by").
 		Joins("LEFT JOIN users AS updater ON updater.id = expenses.updated_by")
 }
 
 func applyExpenseFilter(query *gorm.DB, f ExpenseFilter) *gorm.DB {
+	query = query.Scopes(ForBusiness(f.BusinessID, "expenses"))
 	if f.Currency != "" {
 		query = query.Where("expenses.currency = ?", f.Currency)
 	}
@@ -119,7 +124,7 @@ func applyExpenseFilter(query *gorm.DB, f ExpenseFilter) *gorm.DB {
 
 // expenseFilterFromQuery reads the filter from the query string. Staff without expense.view_all only ever see their own.
 func expenseFilterFromQuery(c echo.Context) (ExpenseFilter, string) {
-	f := ExpenseFilter{Currency: "AED", Mode: c.QueryParam("mode"), Search: strings.TrimSpace(c.QueryParam("search"))}
+	f := ExpenseFilter{BusinessID: businessOf(c), Today: todayOf(c), Currency: currencyOf(c), Mode: c.QueryParam("mode"), Search: strings.TrimSpace(c.QueryParam("search"))}
 	if from := c.QueryParam("from_date"); from != "" {
 		date, err := ParseDate(from)
 		if err != nil {
@@ -150,6 +155,7 @@ func sumExpenses(db *gorm.DB, f ExpenseFilter) (decimal.Decimal, int64, error) {
 		Total decimal.Decimal
 		Count int64
 	}
+	// scope: applyExpenseFilter limits to f.BusinessID
 	err := applyExpenseFilter(db.Table("expenses"), f).Select("COALESCE(SUM(expenses.amount), 0) AS total, COUNT(*) AS count").Scan(&row).Error
 	return row.Total, row.Count, err
 }
@@ -166,9 +172,11 @@ func expenseSummary(db *gorm.DB, f ExpenseFilter) (ExpenseSummary, error) {
 	if summary.Total, summary.Count, err = sumExpenses(db, f); err != nil {
 		return summary, err
 	}
-	today := Today()
+	today := f.Today
 	window := func(from time.Time) (decimal.Decimal, error) {
-		total, _, err := sumExpenses(db, ExpenseFilter{Currency: f.Currency, From: &from, To: &today, CategoryID: f.CategoryID, Mode: f.Mode, CreatedBy: f.CreatedBy, Search: f.Search})
+		w := f
+		w.From, w.To = &from, &today
+		total, _, err := sumExpenses(db, w)
 		return total, err
 	}
 	if summary.Today, err = window(today); err != nil {
@@ -180,12 +188,14 @@ func expenseSummary(db *gorm.DB, f ExpenseFilter) (ExpenseSummary, error) {
 	if summary.ThisMonth, err = window(time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		return summary, err
 	}
-	err = applyExpenseFilter(db.Table("expenses").Joins("JOIN expense_categories ON expense_categories.id = expenses.category_id"), f).
+	// scope: applyExpenseFilter limits to f.BusinessID
+	err = applyExpenseFilter(db.Table("expenses").Joins("JOIN expense_categories ON expense_categories.business_id = expenses.business_id AND expense_categories.id = expenses.category_id"), f).
 		Select("CAST(expenses.category_id AS TEXT) AS key, expense_categories.name AS label, SUM(expenses.amount) AS amount, COUNT(*) AS count").
 		Group("expenses.category_id, expense_categories.name").Order("amount DESC, label ASC").Scan(&summary.ByCategory).Error
 	if err != nil {
 		return summary, err
 	}
+	// scope: applyExpenseFilter limits to f.BusinessID
 	err = applyExpenseFilter(db.Table("expenses"), f).
 		Select("expenses.mode AS key, expenses.mode AS label, SUM(expenses.amount) AS amount, COUNT(*) AS count").
 		Group("expenses.mode").Order("amount DESC").Scan(&summary.ByMode).Error
@@ -202,6 +212,7 @@ func expenseSummary(db *gorm.DB, f ExpenseFilter) (ExpenseSummary, error) {
 func expenseSeries(db *gorm.DB, f ExpenseFilter, group string, from, to time.Time) ([]SeriesRow, error) {
 	var rows []SeriesRow
 	f.From, f.To = &from, &to
+	// scope: applyExpenseFilter limits to f.BusinessID
 	err := applyExpenseFilter(db.Table("expenses"), f).
 		Select(fmt.Sprintf("to_char(date_trunc('%s', expenses.expense_date), 'YYYY-MM-DD') AS period, SUM(expenses.amount) AS amount", group)).
 		Group("period").Order("period").Scan(&rows).Error
@@ -234,7 +245,7 @@ func expenseSeries(db *gorm.DB, f ExpenseFilter, group string, from, to time.Tim
 	return series, nil
 }
 
-func cleanExpenseInput(input *ExpenseInput) (time.Time, string) {
+func cleanExpenseInput(input *ExpenseInput, today time.Time) (time.Time, string) {
 	input.Description = strings.Join(strings.Fields(input.Description), " ")
 	input.Reference = strings.TrimSpace(input.Reference)
 	input.Notes = strings.TrimSpace(input.Notes)
@@ -242,7 +253,7 @@ func cleanExpenseInput(input *ExpenseInput) (time.Time, string) {
 	if err != nil {
 		return date, "Expense date is required"
 	}
-	if date.After(Today()) {
+	if date.After(today) {
 		return date, "Expense date cannot be in the future"
 	}
 	if date.Before(earliestExpenseDate) {
@@ -280,7 +291,7 @@ func cleanExpenseInput(input *ExpenseInput) (time.Time, string) {
 
 // expenseBank returns the saved bank name for modes that can carry a bank, like payments do. current is the bank the
 // expense already has ("" for a new one): it can stay even when it has since been deleted from the list.
-func expenseBank(input ExpenseInput, current string) (string, string) {
+func expenseBank(businessID uint, input ExpenseInput, current string) (string, string) {
 	requested := strings.Join(strings.Fields(input.BankName), " ")
 	if requested == "" || !BankModes[input.Mode] {
 		return "", ""
@@ -289,7 +300,7 @@ func expenseBank(input ExpenseInput, current string) (string, string) {
 		return current, ""
 	}
 	var bank models.Bank
-	if err := config.DB.Where("lower(name) = lower(?)", requested).First(&bank).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "banks")).Where("lower(name) = lower(?)", requested).First(&bank).Error; err != nil {
 		return "", "The selected bank is not in the list. Please choose another bank"
 	}
 	return bank.Name, ""
@@ -306,14 +317,14 @@ func findExpenseRow(c echo.Context) (ExpenseRow, int, string) {
 // findExpenseRowByID loads an expense the signed-in user may see (staff without expense.view_all: only their own).
 func findExpenseRowByID(c echo.Context, id uint) (ExpenseRow, int, string) {
 	var row ExpenseRow
-	query := expenseQuery(config.DB).Select(expenseSelect).Where("expenses.id = ?", id)
+	query := expenseQuery(config.DB.Scopes(ForBusiness(businessOf(c), "expenses"))).Select(expenseSelect).Where("expenses.id = ?", id)
 	if !auth.Can(c, auth.PermExpenseViewAll) {
 		query = query.Where("expenses.created_by = ?", auth.CurrentUser(c).ID)
 	}
 	if err := query.Take(&row).Error; err != nil {
 		return row, http.StatusNotFound, "Expense not found"
 	}
-	row.Attachments = expenseAttachments(row.ID)
+	row.Attachments = expenseAttachments(businessOf(c), row.ID)
 	return row, 0, ""
 }
 
@@ -328,7 +339,7 @@ func ListExpenses(c echo.Context) error {
 	}
 	var total int64
 	rows := []ExpenseRow{}
-	query := applyExpenseFilter(expenseQuery(config.DB), filter)
+	query := applyExpenseFilter(expenseQuery(config.DB), filter) // scope: applyExpenseFilter limits to filter.BusinessID
 	query.Session(&gorm.Session{}).Count(&total)
 	query = query.Select(expenseSelect).Order("expenses.expense_date DESC, expenses.id DESC")
 	if page > 0 && limit > 0 {
@@ -364,27 +375,28 @@ func CreateExpense(c echo.Context) error {
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	date, message := cleanExpenseInput(&input)
+	date, message := cleanExpenseInput(&input, todayOf(c))
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	if err := config.DB.Where("id = ? AND is_active = true", input.CategoryID).First(&category).Error; err != nil {
+	businessID := businessOf(c)
+	if err := config.DB.Scopes(ForBusiness(businessID, "expense_categories")).Where("id = ? AND is_active = true", input.CategoryID).First(&category).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "The selected category is not available. Please choose another"})
 	}
-	bankName, message := expenseBank(input, "")
+	bankName, message := expenseBank(businessID, input, "")
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
 	user := auth.CurrentUser(c)
 	expense := models.Expense{
-		ExpenseDate: date, CategoryID: category.ID, Description: input.Description, Amount: input.Amount.Round(2), Currency: "AED",
+		BusinessID: businessID, ExpenseDate: date, CategoryID: category.ID, Description: input.Description, Amount: input.Amount.Round(2), Currency: currencyOf(c),
 		Mode: input.Mode, BankName: bankName, Reference: input.Reference, Notes: input.Notes, CreatedBy: user.ID,
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&expense).Error; err != nil {
+		if err := tx.Create(&expense).Error; err != nil { // scope: expense.BusinessID set above
 			return err
 		}
-		message, err := saveExpenseAttachments(tx, expense.ID, user.ID, nil, files)
+		message, err := saveExpenseAttachments(tx, businessID, expense.ID, user.ID, nil, files)
 		if err == nil && message != "" {
 			err = errors.New(message)
 		}
@@ -411,22 +423,23 @@ func UpdateExpense(c echo.Context) error {
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	date, message := cleanExpenseInput(&input)
+	date, message := cleanExpenseInput(&input, todayOf(c))
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
 	// an inactive category can stay on an expense that already has it, but cannot be newly chosen
-	if err := config.DB.Where("id = ? AND (is_active = true OR id = ?)", input.CategoryID, existing.CategoryID).First(&category).Error; err != nil {
+	businessID := businessOf(c)
+	if err := config.DB.Scopes(ForBusiness(businessID, "expense_categories")).Where("id = ? AND (is_active = true OR id = ?)", input.CategoryID, existing.CategoryID).First(&category).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "The selected category is not available. Please choose another"})
 	}
-	bankName, message := expenseBank(input, existing.BankName)
+	bankName, message := expenseBank(businessID, input, existing.BankName)
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
 	user := auth.CurrentUser(c)
 	limitMessage := ""
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		err := tx.Model(&models.Expense{}).Where("id = ?", existing.ID).Updates(map[string]interface{}{
+		err := tx.Scopes(ForBusiness(businessID, "expenses")).Model(&models.Expense{}).Where("id = ?", existing.ID).Updates(map[string]interface{}{
 			"expense_date": date.Format(dateLayout), "category_id": category.ID, "description": input.Description, "amount": input.Amount.Round(2),
 			"mode": input.Mode, "bank_name": bankName, "reference": input.Reference, "notes": input.Notes,
 			"updated_by": user.ID, "updated_at": gorm.Expr("NOW()"),
@@ -434,7 +447,7 @@ func UpdateExpense(c echo.Context) error {
 		if err != nil {
 			return err
 		}
-		limitMessage, err = saveExpenseAttachments(tx, existing.ID, user.ID, input.RemoveAttachmentIDs, files)
+		limitMessage, err = saveExpenseAttachments(tx, businessID, existing.ID, user.ID, input.RemoveAttachmentIDs, files)
 		if err == nil && limitMessage != "" {
 			err = errors.New(limitMessage)
 		}
@@ -458,7 +471,7 @@ func DeleteExpense(c echo.Context) error {
 	if message != "" {
 		return c.JSON(status, echo.Map{"success": false, "error": message})
 	}
-	if err := config.DB.Delete(&models.Expense{}, existing.ID).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessOf(c), "expenses")).Delete(&models.Expense{}, existing.ID).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to delete the expense, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Expense deleted"})
@@ -478,11 +491,11 @@ func GetExpenseSummary(c echo.Context) error {
 	if group != "week" && group != "month" {
 		group = "day"
 	}
-	summary, err := expenseSummary(config.DB, filter)
+	summary, err := expenseSummary(config.DB, filter) // scope: applyExpenseFilter limits to filter.BusinessID
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the expense summary"})
 	}
-	to := Today()
+	to := filter.Today
 	if filter.To != nil {
 		to = *filter.To
 	}
@@ -490,7 +503,7 @@ func GetExpenseSummary(c echo.Context) error {
 	if filter.From != nil {
 		from = *filter.From
 	}
-	series, err := expenseSeries(config.DB, filter, group, from, to)
+	series, err := expenseSeries(config.DB, filter, group, from, to) // scope: applyExpenseFilter limits to filter.BusinessID
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the expense summary"})
 	}

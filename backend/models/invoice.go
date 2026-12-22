@@ -8,6 +8,7 @@ import (
 
 type Invoice struct {
 	ID            uint            `json:"id" gorm:"primaryKey"`
+	BusinessID    uint            `json:"-"`
 	InvoiceNumber string          `json:"invoice_number"`
 	CustomerID    uint            `json:"customer_id"`
 	Customer      Customer        `json:"customer" gorm:"foreignKey:CustomerID"`

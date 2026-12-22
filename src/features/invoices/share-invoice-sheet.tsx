@@ -11,7 +11,7 @@ import { getErrorMessage } from "@/core/utils/error"
 import { customerLabel } from "@/core/utils/format"
 import { invoiceFileName, shareMessage, shareSubject, whatsappNumber } from "@/core/utils/invoice-share"
 import { showToast } from "@/core/utils/toast"
-import { useSetting } from "@/hooks/queries"
+import { useBusinessLogo, useSetting } from "@/hooks/queries"
 import { colors } from "@/theme/theme"
 import { Button, TextLink } from "@/ui/controls"
 import { TextField } from "@/ui/fields"
@@ -43,6 +43,7 @@ export function ShareInvoiceSheet({ invoice, onClose }: { invoice: Invoice; onCl
 }
 
 function ShareContent({ invoice, company }: { invoice: Invoice; company: Setting }) {
+	const logo = useBusinessLogo().data
 	const [message, setMessage] = useState(() => shareMessage(invoice, company.company_name))
 	// the PDF is made as soon as the sheet opens, so sharing starts at once
 	const [pdf, setPdf] = useState<File | null>(null)
@@ -55,7 +56,7 @@ function ShareContent({ invoice, company }: { invoice: Invoice; company: Setting
 
 	useEffect(() => {
 		let active = true
-		createInvoicePdf(invoice, company).then(
+		createInvoicePdf(invoice, company, logo).then(
 			(file) => active && setPdf(file),
 			// the reason is shown, so a failure on a phone can be reported and fixed
 			// getErrorMessage only knows server errors; a device error is shown as the device reports it

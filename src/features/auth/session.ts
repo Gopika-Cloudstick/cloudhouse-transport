@@ -2,6 +2,7 @@ import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persist
 import { persistQueryClient } from "@tanstack/react-query-persist-client"
 
 import { tokenHolder, tokenLifetime } from "@/core/http/token"
+import { resetLocale, setLocale } from "@/core/locale"
 import { authService } from "@/core/services/authService"
 import type { AuthUser, LoginPayload } from "@/core/types/auth-types"
 import { CACHE_LIFETIME, queryClient } from "@/hooks/query-client"
@@ -22,6 +23,11 @@ export function sessionTimeLeft(): number {
 
 function expire(): void {
 	if (tokenHolder.get() === null) return
+	// a support session that ended is not continued by signing in again: everything it saw is erased
+	if (store.getState().auth.user?.impersonation) {
+		void signOut()
+		return
+	}
 	tokenHolder.set(null)
 	clearTimeout(expiryTimer)
 	void sessionStorage.clear()
@@ -38,11 +44,24 @@ export function checkExpiry(): void {
 }
 
 /**
- * Whether two users are the same account. The id alone is not enough: another server (or a new database) numbers its
- * users from 1 again, and its user 1 must not see what the old user 1 left on this phone.
+ * Whether two users are the same account in the same business. The id alone is not enough: another server (or a new
+ * database) numbers its users from 1 again, and its user 1 must not see what the old user 1 left on this phone.
  */
 function sameAccount(a: AuthUser | null | undefined, b: AuthUser): boolean {
-	return !!a && a.id === b.id && a.email.trim().toLowerCase() === b.email.trim().toLowerCase()
+	return (
+		!!a &&
+		a.id === b.id &&
+		a.email.trim().toLowerCase() === b.email.trim().toLowerCase() &&
+		(a.business?.id ?? 0) === (b.business?.id ?? 0) &&
+		!a.impersonation &&
+		!b.impersonation
+	)
+}
+
+/** The key the saved data is kept under: data of another account, business or format is never shown. */
+export function cacheBuster(account: AuthUser): string {
+	const support = account.impersonation ? ":support:" + account.impersonation.id : ""
+	return "v3:" + (account.business?.id ?? 0) + ":" + account.id + ":" + account.email.trim().toLowerCase() + support
 }
 
 async function saveDataFor(account: AuthUser): Promise<void> {
@@ -50,15 +69,27 @@ async function saveDataFor(account: AuthUser): Promise<void> {
 	stopSaving = undefined
 	try {
 		const cache = await openCache()
+		// a save is throttled: one already scheduled when saving stops would write this account's data back after the
+		// wipe, so writes end with it
+		let saving = true
 		const persister = createSyncStoragePersister({
-			storage: { getItem: (key) => cache.getString(key) ?? null, setItem: (key, value) => cache.set(key, value), removeItem: (key) => void cache.remove(key) },
+			storage: {
+				getItem: (key) => cache.getString(key) ?? null,
+				setItem: (key, value) => {
+					if (saving) cache.set(key, value)
+				},
+				removeItem: (key) => void cache.remove(key),
+			},
 			key: "queries",
 			throttleTime: 2000,
 		})
 		// data saved for another account (see sameAccount), or by another version of this format, is thrown away
-		const buster = "v2:" + account.id + ":" + account.email.trim().toLowerCase()
+		const buster = cacheBuster(account)
 		const [stop, restored] = persistQueryClient({ queryClient, persister, maxAge: CACHE_LIFETIME, buster })
-		stopSaving = stop
+		stopSaving = () => {
+			saving = false
+			stop()
+		}
 		await restored
 	} catch {
 		// without the saved copy the app still works; it only has nothing to show while offline
@@ -72,8 +103,9 @@ async function wipe(): Promise<void> {
 	tokenHolder.set(null)
 	expiresAt = 0
 	queryClient.clear()
-	clearCache()
+	await clearCache()
 	clearTemporaryFiles()
+	resetLocale()
 	await sessionStorage.clear()
 }
 
@@ -89,6 +121,7 @@ export async function startSession(): Promise<void> {
 	}
 	tokenHolder.set(saved.token)
 	expiresAt = saved.expiresAt
+	setLocale(saved.user.business)
 	await saveDataFor(saved.user)
 	store.dispatch(signedIn(saved.user))
 	checkExpiry()
@@ -102,7 +135,14 @@ export async function refreshSession(): Promise<void> {
 	try {
 		const fresh = await authService.session(user.id)
 		const token = tokenHolder.get()
-		if (!token || fresh.id !== store.getState().auth.user?.id) return
+		const current = store.getState().auth.user
+		if (!token || !current || fresh.id !== current.id) return
+		// the user was moved to another business: what is saved on the phone belongs to the old one
+		if (current.business && fresh.business && current.business.id !== fresh.business.id) {
+			await signOut()
+			return
+		}
+		setLocale(fresh.business)
 		store.dispatch(userUpdated(fresh))
 		await sessionStorage.write({ token, user: fresh, expiresAt })
 	} catch {
@@ -124,6 +164,7 @@ export async function signIn(payload: LoginPayload): Promise<AuthUser> {
 	}
 	tokenHolder.set(result.token)
 	expiresAt = Date.now() + tokenLifetime(result.token)
+	setLocale(result.user.business)
 	await sessionStorage.write({ token: result.token, user: result.user, expiresAt })
 	if (!continues) await saveDataFor(result.user)
 	store.dispatch(signedIn(result.user))
@@ -143,6 +184,33 @@ export async function replaceToken(token: string): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+	const user = store.getState().auth.user
+	// signing out of a support session ends it on the server, so its token can never be used again
+	if (user?.impersonation && tokenHolder.get()) {
+		try {
+			await authService.endSupportSession(user.id)
+		} catch {
+			// offline or already ended: the session also ends by itself within 60 minutes
+		}
+	}
 	await wipe()
 	store.dispatch(signedOut())
+}
+
+/**
+ * Starts a CloudHouse support session with a one-time code from the console. It never continues an earlier session
+ * and never shares saved data with one: the phone starts clean, and is wiped again when the support session ends.
+ */
+export async function signInWithSupportCode(code: string): Promise<AuthUser> {
+	const result = await authService.supportLogin(code.trim())
+	await wipe()
+	if (store.getState().auth.locked) store.dispatch(signedOut())
+	tokenHolder.set(result.token)
+	expiresAt = Date.now() + tokenLifetime(result.token)
+	setLocale(result.user.business)
+	await sessionStorage.write({ token: result.token, user: result.user, expiresAt })
+	await saveDataFor(result.user)
+	store.dispatch(signedIn(result.user))
+	checkExpiry()
+	return result.user
 }

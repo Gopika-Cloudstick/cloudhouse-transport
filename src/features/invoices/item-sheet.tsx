@@ -4,7 +4,7 @@ import { View } from "react-native"
 import { hasExtraDecimals, lineValues } from "@/core/rules/invoice-rules"
 import type { LineState } from "@/core/rules/invoice-rules"
 import { confirmAction } from "@/core/utils/confirm"
-import { formatMoney } from "@/core/utils/format"
+import { formatMoney, withCurrency } from "@/core/utils/format"
 import { lineTaxable, lineVat, round2 } from "@/core/utils/invoice-calc"
 import { ALLOWED_VAT_PERCENTS } from "@/core/utils/invoice-vat"
 import { collectErrors } from "@/core/utils/validation"
@@ -92,7 +92,7 @@ export function ItemSheet({ line: initial, isNew, vatIncluded, onSave, onRemove,
 					<NumberField label="Quantity" value={line.quantity} onChangeText={(quantity) => change({ quantity })} error={errors.quantity} selectTextOnFocus />
 				</View>
 				<View style={{ flex: 1.4 }}>
-					<NumberField label="Unit price (AED)" signed placeholder="0.00" value={line.unit_price} onChangeText={(unit_price) => change({ unit_price })} error={errors.unit_price} />
+					<NumberField label={withCurrency("Unit price")} signed placeholder="0.00" value={line.unit_price} onChangeText={(unit_price) => change({ unit_price })} error={errors.unit_price} />
 				</View>
 			</View>
 			<View style={{ flexDirection: "row", gap: 12 }}>

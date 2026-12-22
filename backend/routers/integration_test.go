@@ -1,6 +1,6 @@
 package routers_test
 
-// End-to-end tests of staff accounts (same access as the admin) and expense figures against a real PostgreSQL database.
+// End-to-end tests of staff accounts (a narrower role than the admin) and expense figures against a real PostgreSQL database.
 // They run only when TEST_DB_NAME is set, and they must use a database dedicated to tests (never the real one):
 //
 //	TEST_DB_HOST=localhost TEST_DB_PORT=5432 TEST_DB_USER=... TEST_DB_PASSWORD=... TEST_DB_NAME=cloudhouse_test go test ./routers/
@@ -25,6 +25,7 @@ import (
 	"cloudhouse-transport/auth"
 	"cloudhouse-transport/common"
 	"cloudhouse-transport/config"
+	"cloudhouse-transport/controllers"
 	"cloudhouse-transport/models"
 	"cloudhouse-transport/routers"
 )
@@ -37,8 +38,9 @@ func TestMain(m *testing.M) {
 		fmt.Println("skipping integration tests: TEST_DB_NAME is not set")
 		os.Exit(0)
 	}
-	if name == os.Getenv("DB_NAME") {
-		fmt.Println("TEST_DB_NAME must not be the application database")
+	// Safety: only the disposable test database is accepted, never the database named in .env or DB_NAME.
+	if err := config.CheckTestDatabaseName(name, config.IntegrationTestDatabase); err != nil {
+		fmt.Println("integration tests stopped:", err)
 		os.Exit(1)
 	}
 	for _, key := range []string{"HOST", "PORT", "USER", "PASSWORD", "NAME"} {
@@ -50,11 +52,30 @@ func TestMain(m *testing.M) {
 	os.Setenv("MIGRATIONS_DIR", "../migrations")
 	os.Setenv("ADMIN_EMAIL", "seed-admin@test.local")
 	os.Setenv("ADMIN_PASSWORD", "seedAdmin123")
-	config.InitDB()
+	os.Setenv("PLATFORM_ADMIN_EMAIL", platformEmail)
+	os.Setenv("PLATFORM_ADMIN_PASSWORD", platformPassword)
+	config.Connect()
+	// Check the connection itself before migrating, in case host or port lead somewhere unexpected.
+	if err := config.VerifyConnectedDatabase(config.IntegrationTestDatabase); err != nil {
+		fmt.Println("integration tests stopped:", err)
+		os.Exit(1)
+	}
+	config.RunMigrations()
+	config.SeedAdmin()
+	config.SeedPlatformAdmin()
 	auth.LoadSecret(strings.Repeat("t", 40))
 	server = echo.New()
 	routers.InitRoutes(server)
-	os.Exit(m.Run())
+	// exports written by the tests go to a temporary folder, never to the service's real export folder
+	exportDir, err := os.MkdirTemp("", "cloudhouse-export-test-")
+	if err != nil {
+		fmt.Println("integration tests stopped:", err)
+		os.Exit(1)
+	}
+	controllers.ExportDir = exportDir
+	code := m.Run()
+	os.RemoveAll(exportDir)
+	os.Exit(code)
 }
 
 type result struct {
@@ -97,13 +118,22 @@ func unique(prefix string) string {
 	return fmt.Sprintf("%s%d@test.local", prefix, time.Now().UnixNano())
 }
 
-// createAdmin inserts an admin and signs in.
+// createAdmin inserts an admin of business #1 and signs in.
 func createAdmin(t *testing.T) (uint, string) {
+	return createAdminIn(t, 1)
+}
+
+// createAdminIn inserts an admin of the given business (user and membership, as provisioning does) and signs in.
+func createAdminIn(t *testing.T, businessID uint) (uint, string) {
 	t.Helper()
 	hash, _ := common.HashPassword("adminPass123")
 	active := true
 	admin := models.User{Name: "Test Admin", Email: unique("admin"), PasswordHash: hash, Role: "admin", IsActive: &active}
 	if err := config.DB.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	membership := models.BusinessMembership{UserID: admin.ID, BusinessID: businessID, Role: "admin", IsActive: true}
+	if err := config.DB.Create(&membership).Error; err != nil {
 		t.Fatal(err)
 	}
 	res := call(t, "POST", "/api/v1/login", "", map[string]string{"email": admin.Email, "password": "adminPass123"})
@@ -113,7 +143,18 @@ func createAdmin(t *testing.T) (uint, string) {
 	return admin.ID, data(res)["token"].(string)
 }
 
-func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
+// staffOnlyRefused are the routes a Business Admin may use and Staff may not (the 11 admin-only permissions).
+var staffOnlyRefused = map[string]bool{
+	"DELETE /customer/:id/delete": true, "DELETE /customer/:customer_id/vehicle/:id/delete": true,
+	"PATCH /invoice/:id/cancel": true, "PATCH /invoice/:id/close": true, "PATCH /invoice/:id/reopen": true, "DELETE /invoice/:id/delete": true,
+	"DELETE /payment/:id/delete": true, "POST /bank": true, "DELETE /bank/:id/delete": true,
+	"GET /expense/summary": true, "DELETE /expense/:id/delete": true,
+	"POST /expense-category": true, "PATCH /expense-category/:id/update": true, "DELETE /expense-category/:id/delete": true,
+	"POST /staff": true, "GET /staff": true, "PATCH /staff/:id/update": true, "PATCH /staff/:id/reset-password": true, "DELETE /staff/:id/delete": true,
+	"PATCH /setting/update": true, "GET /support-sessions": true,
+}
+
+func TestStaffPermissionsAndExpenses(t *testing.T) {
 	adminID, adminToken := createAdmin(t)
 	admin := "/api/v1/users/" + strconv.Itoa(int(adminID))
 
@@ -147,22 +188,28 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 	staffToken := data(res)["token"].(string)
 	staff := "/api/v1/users/" + strconv.Itoa(int(staffID))
 
-	// there is no difference between the admin and staff: no route refuses the staff token (ids that do not exist are
-	// used, so nothing is changed here)
+	// staff are refused exactly the admin-only routes and may use every other one (ids that do not exist are used, so
+	// nothing is changed here); the admin may use them all
 	for _, route := range server.Routes() {
-		if !strings.HasPrefix(route.Path, "/api/v1/users/:user_id/") {
+		rest, ok := strings.CutPrefix(route.Path, "/api/v1/users/:user_id")
+		if !ok {
 			continue
 		}
-		path := strings.Replace(route.Path, ":user_id", strconv.Itoa(int(staffID)), 1)
-		for _, param := range []string{":id", ":invoice_id", ":customer_id"} {
-			path = strings.ReplaceAll(path, param, "999999999")
+		for _, who := range []struct {
+			id    uint
+			token string
+			admin bool
+		}{{staffID, staffToken, false}, {adminID, adminToken, true}} {
+			path := strings.Replace(route.Path, ":user_id", strconv.Itoa(int(who.id)), 1)
+			for _, param := range []string{":id", ":invoice_id", ":customer_id", ":attachment_id"} {
+				path = strings.ReplaceAll(path, param, "999999999")
+			}
+			res := call(t, route.Method, path, who.token, map[string]string{})
+			refused := res.Status == http.StatusForbidden || res.Status == http.StatusUnauthorized
+			if want := !who.admin && staffOnlyRefused[route.Method+" "+rest]; refused != want {
+				t.Errorf("admin=%v on %s %s: got %d, refused=%v want %v", who.admin, route.Method, route.Path, res.Status, refused, want)
+			}
 		}
-		if res := call(t, route.Method, path, staffToken, map[string]string{}); res.Status == http.StatusForbidden || res.Status == http.StatusUnauthorized {
-			t.Errorf("staff on %s %s: got %d, want access", route.Method, route.Path, res.Status)
-		}
-	}
-	if res := call(t, "GET", staff+"/expense/summary", staffToken, nil); res.Status != 200 {
-		t.Errorf("staff summary: %d", res.Status)
 	}
 	// a token still only works for its own user id
 	if res := call(t, "GET", admin+"/expense", staffToken, nil); res.Status != http.StatusForbidden {
@@ -171,7 +218,7 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 
 	staffDailyWork(t, staff, staffToken, admin, adminToken)
 
-	// --- expenses: staff see, edit and delete every expense, like the admin
+	// --- expenses: staff see and edit their own expenses only; the admin sees, edits and deletes all of them
 	cats := call(t, "GET", staff+"/expense-category?active=true", staffToken, nil)
 	list, _ := cats.Body["data"].([]interface{})
 	if len(list) == 0 {
@@ -191,20 +238,32 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 		t.Fatalf("admin create expense: %d %v", res.Status, res.Body)
 	}
 	adminExpenseID := int(data(res)["id"].(float64))
-	if res := call(t, "GET", staff+"/expense/"+strconv.Itoa(adminExpenseID), staffToken, nil); res.Status != 200 {
-		t.Errorf("staff opening admin expense: %d", res.Status)
+	if res := call(t, "GET", staff+"/expense/"+strconv.Itoa(adminExpenseID), staffToken, nil); res.Status != http.StatusNotFound {
+		t.Errorf("staff opening admin expense: %d, want 404", res.Status)
 	}
 	expense["description"] = "Diesel (edited by staff)"
-	if res := call(t, "PATCH", staff+"/expense/"+strconv.Itoa(adminExpenseID)+"/update", staffToken, expense); res.Status != 200 {
-		t.Errorf("staff editing admin expense: %d %v", res.Status, res.Body)
+	if res := call(t, "PATCH", staff+"/expense/"+strconv.Itoa(adminExpenseID)+"/update", staffToken, expense); res.Status != http.StatusNotFound {
+		t.Errorf("staff editing admin expense: %d, want 404", res.Status)
+	}
+	if res := call(t, "PATCH", staff+"/expense/"+strconv.Itoa(staffExpenseID)+"/update", staffToken, expense); res.Status != 200 {
+		t.Errorf("staff editing own expense: %d %v", res.Status, res.Body)
+	}
+	if res := call(t, "DELETE", staff+"/expense/"+strconv.Itoa(staffExpenseID)+"/delete", staffToken, nil); res.Status != http.StatusForbidden {
+		t.Errorf("staff deleting own expense: %d, want 403", res.Status)
+	}
+	// the staff list shows only their own expenses
+	for _, row := range call(t, "GET", staff+"/expense?limit=100&page=1", staffToken, nil).Body["message"].(map[string]interface{})["data"].([]interface{}) {
+		if uint(row.(map[string]interface{})["created_by"].(float64)) != staffID {
+			t.Errorf("staff list shows someone else's expense: %v", row)
+		}
 	}
 	expense["amount"] = "7.00"
 	res = call(t, "POST", admin+"/expense", adminToken, expense)
 	if res.Status != 200 {
 		t.Fatalf("admin create expense: %d %v", res.Status, res.Body)
 	}
-	if res := call(t, "DELETE", staff+"/expense/"+strconv.Itoa(int(data(res)["id"].(float64)))+"/delete", staffToken, nil); res.Status != 200 {
-		t.Errorf("staff deleting admin expense: %d %v", res.Status, res.Body)
+	if res := call(t, "DELETE", admin+"/expense/"+strconv.Itoa(int(data(res)["id"].(float64)))+"/delete", adminToken, nil); res.Status != 200 {
+		t.Errorf("admin deleting an expense: %d %v", res.Status, res.Body)
 	}
 	if res := call(t, "GET", admin+"/expense/"+strconv.Itoa(staffExpenseID), adminToken, nil); res.Status != 200 {
 		t.Errorf("admin opening staff expense: %d", res.Status)
@@ -213,13 +272,22 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 		t.Errorf("future expense: %d", res.Status)
 	}
 
-	// summary total equals the sum of the listed rows, and the dashboard shows the same figure, for admin and staff alike
+	// summary total equals the sum of the listed rows, and the dashboard shows the same figure (the admin's view; staff
+	// have no summary and no financial overview)
 	query := "?from_date=" + today + "&to_date=" + today
-	for _, who := range []struct{ base, token string }{{admin, adminToken}, {staff, staffToken}} {
-		res = call(t, "GET", who.base+"/expense"+query+"&limit=100&page=1", who.token, nil)
+	if dash := data(call(t, "GET", staff+"/dashboard"+query, staffToken, nil)); dash["expenses"] != nil || dash["totals"] == nil {
+		t.Errorf("staff dashboard must have totals and no financial overview: %v", dash["expenses"])
+	}
+	for _, who := range []struct{ base, token string }{{admin, adminToken}} {
+		// every page: business 1 is shared by all test runs, so a day can hold more rows than one page
 		listed := 0.0
-		for _, row := range res.Body["message"].(map[string]interface{})["data"].([]interface{}) {
-			listed += row.(map[string]interface{})["amount"].(float64)
+		for page, pages := 1, 1; page <= pages; page++ {
+			res = call(t, "GET", fmt.Sprintf("%s/expense%s&limit=100&page=%d", who.base, query, page), who.token, nil)
+			message := res.Body["message"].(map[string]interface{})
+			pages = int(message["total_pages"].(float64))
+			for _, row := range message["data"].([]interface{}) {
+				listed += row.(map[string]interface{})["amount"].(float64)
+			}
 		}
 		res = call(t, "GET", who.base+"/expense/summary"+query, who.token, nil)
 		summaryTotal := data(res)["summary"].(map[string]interface{})["total"].(float64)
@@ -237,20 +305,23 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 		}
 	}
 
-	// --- staff manage staff too: add, reset and delete a colleague; but never deactivate or delete themselves
+	// --- the admin manages staff: add, reset and delete a colleague; staff cannot manage staff at all
 	colleagueEmail := unique("colleague")
-	res = call(t, "POST", staff+"/staff", staffToken, map[string]interface{}{"name": "Colleague", "email": colleagueEmail, "phone": "0507654321"})
+	if res := call(t, "POST", staff+"/staff", staffToken, map[string]interface{}{"name": "Colleague", "email": colleagueEmail, "phone": "0507654321"}); res.Status != http.StatusForbidden {
+		t.Fatalf("staff adding staff: %d, want 403", res.Status)
+	}
+	res = call(t, "POST", admin+"/staff", adminToken, map[string]interface{}{"name": "Colleague", "email": colleagueEmail, "phone": "0507654321"})
 	if res.Status != 200 {
-		t.Fatalf("staff adding staff: %d %v", res.Status, res.Body)
+		t.Fatalf("admin adding staff: %d %v", res.Status, res.Body)
 	}
 	colleagueID := strconv.Itoa(int(data(res)["staff"].(map[string]interface{})["id"].(float64)))
 	if res := call(t, "POST", "/api/v1/login", "", map[string]string{"email": colleagueEmail, "password": data(res)["password"].(string)}); res.Status != 200 {
 		t.Errorf("colleague login: %d %v", res.Status, res.Body)
 	}
 	// the list shows the admin too, before the staff, but the admin account cannot be changed through the staff routes
-	res = call(t, "GET", staff+"/staff", staffToken, nil)
+	res = call(t, "GET", admin+"/staff", adminToken, nil)
 	if res.Status != 200 {
-		t.Fatalf("staff listing staff: %d", res.Status)
+		t.Fatalf("admin listing staff: %d", res.Status)
 	}
 	adminListed, staffListed := false, false
 	for _, row := range res.Body["data"].([]interface{}) {
@@ -264,27 +335,28 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 	if !adminListed || !staffListed {
 		t.Errorf("staff list: admin listed %v, staff listed %v", adminListed, staffListed)
 	}
-	adminRow := staff + "/staff/" + strconv.Itoa(int(adminID))
-	if res := call(t, "PATCH", adminRow+"/update", staffToken, map[string]interface{}{"name": "X", "email": unique("x"), "phone": "0501234567", "is_active": false}); res.Status != http.StatusNotFound {
-		t.Errorf("staff updating the admin: %d, want 404", res.Status)
+	// the admin account (their own included) cannot be changed through the staff routes: only staff accounts are found
+	adminRow := admin + "/staff/" + strconv.Itoa(int(adminID))
+	if res := call(t, "PATCH", adminRow+"/update", adminToken, map[string]interface{}{"name": "X", "email": unique("x"), "phone": "0501234567", "is_active": false}); res.Status != http.StatusNotFound {
+		t.Errorf("deactivating the admin through the staff routes: %d, want 404", res.Status)
 	}
-	if res := call(t, "PATCH", adminRow+"/reset-password", staffToken, map[string]string{"password": "Hijack2pass"}); res.Status != http.StatusNotFound {
-		t.Errorf("staff resetting the admin's password: %d, want 404", res.Status)
+	if res := call(t, "PATCH", adminRow+"/reset-password", adminToken, map[string]string{"password": "Hijack2pass"}); res.Status != http.StatusNotFound {
+		t.Errorf("resetting the admin through the staff routes: %d, want 404", res.Status)
 	}
-	if res := call(t, "DELETE", adminRow+"/delete", staffToken, nil); res.Status != http.StatusNotFound {
-		t.Errorf("staff deleting the admin: %d, want 404", res.Status)
+	if res := call(t, "DELETE", adminRow+"/delete", adminToken, nil); res.Status != http.StatusNotFound {
+		t.Errorf("deleting the admin through the staff routes: %d, want 404", res.Status)
 	}
-	if res := call(t, "PATCH", staff+"/staff/"+colleagueID+"/reset-password", staffToken, map[string]string{"password": "Colleague2pass"}); res.Status != 200 {
-		t.Errorf("staff resetting a colleague's password: %d %v", res.Status, res.Body)
+	if res := call(t, "PATCH", staff+"/staff/"+colleagueID+"/reset-password", staffToken, map[string]string{"password": "Colleague2pass"}); res.Status != http.StatusForbidden {
+		t.Errorf("staff resetting a colleague's password: %d, want 403", res.Status)
 	}
-	if res := call(t, "DELETE", staff+"/staff/"+colleagueID+"/delete", staffToken, nil); res.Status != 200 {
-		t.Errorf("staff deleting a colleague: %d %v", res.Status, res.Body)
+	if res := call(t, "PATCH", admin+"/staff/"+colleagueID+"/reset-password", adminToken, map[string]string{"password": "Colleague2pass"}); res.Status != 200 {
+		t.Errorf("admin resetting a colleague's password: %d %v", res.Status, res.Body)
 	}
-	if res := call(t, "PATCH", staff+"/staff/"+strconv.Itoa(int(staffID))+"/update", staffToken, map[string]interface{}{"name": "Test Staff", "email": email, "phone": "0501234567", "is_active": false}); res.Status != http.StatusConflict {
-		t.Errorf("staff deactivating themselves: %d, want 409", res.Status)
+	if res := call(t, "DELETE", admin+"/staff/"+colleagueID+"/delete", adminToken, nil); res.Status != 200 {
+		t.Errorf("admin deleting a colleague: %d %v", res.Status, res.Body)
 	}
-	if res := call(t, "DELETE", staff+"/staff/"+strconv.Itoa(int(staffID))+"/delete", staffToken, nil); res.Status != http.StatusConflict {
-		t.Errorf("staff deleting themselves: %d, want 409", res.Status)
+	if res := call(t, "PATCH", staff+"/staff/"+strconv.Itoa(int(staffID))+"/update", staffToken, map[string]interface{}{"name": "Test Staff", "email": email, "phone": "0501234567", "is_active": false}); res.Status != http.StatusForbidden {
+		t.Errorf("staff deactivating themselves: %d, want 403", res.Status)
 	}
 
 	// --- staff with expenses cannot be deleted; deactivation signs them out immediately
@@ -336,8 +408,8 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 	if res := call(t, "PATCH", admin+"/staff/999999999/reset-password", adminToken, nil); res.Status != http.StatusNotFound {
 		t.Errorf("reset unknown staff: %d", res.Status)
 	}
-	if res := call(t, "PATCH", staff+"/staff/"+strconv.Itoa(int(adminID))+"/reset-password", staffToken, nil); res.Status != http.StatusNotFound {
-		t.Errorf("reset the admin through the staff route: %d", res.Status)
+	if res := call(t, "PATCH", staff+"/staff/"+strconv.Itoa(int(adminID))+"/reset-password", staffToken, nil); res.Status != http.StatusForbidden {
+		t.Errorf("staff resetting the admin: %d, want 403", res.Status)
 	}
 
 	// --- admin change password signs out older sessions but returns a fresh token
@@ -367,8 +439,8 @@ func TestStaffHaveFullAccessAndExpenses(t *testing.T) {
 	}
 }
 
-// staffDailyWork runs the whole invoice workflow as staff: customer with a vehicle -> invoice -> edit -> payment ->
-// close / reopen / cancel -> delete payment, invoice, vehicle and customer, and the full dashboard.
+// staffDailyWork runs the daily invoice workflow as staff (customer with a vehicle -> invoice -> edit -> payment) and
+// checks that closing, cancelling and deleting are left to the admin.
 func staffDailyWork(t *testing.T, staff, staffToken, admin, adminToken string) {
 	t.Helper()
 	must := func(step string, r result) map[string]interface{} {
@@ -382,8 +454,11 @@ func staffDailyWork(t *testing.T, staff, staffToken, admin, adminToken string) {
 
 	session := must("session", call(t, "GET", staff+"/session", staffToken, nil))
 	if _, leaked := session["password_hash"]; leaked || session["role"] != auth.RoleStaff ||
-		len(session["permissions"].([]interface{})) != len(auth.PermissionsFor(auth.RoleAdmin)) {
+		len(session["permissions"].([]interface{})) != len(auth.PermissionsFor(auth.RoleStaff)) {
 		t.Errorf("staff session: %v", session)
+	}
+	if business, ok := session["business"].(map[string]interface{}); !ok || business["currency"] != "AED" || business["timezone"] != "Asia/Dubai" || business["tax_label"] == "" {
+		t.Errorf("session business: %v", session["business"])
 	}
 
 	stamp := time.Now().UnixNano()
@@ -411,21 +486,28 @@ func staffDailyWork(t *testing.T, staff, staffToken, admin, adminToken string) {
 	}
 	paymentID := id(opened["payments"].([]interface{})[0].(map[string]interface{}))
 
-	// the full dashboard (with the financial overview), the same as the admin's
+	// the same billing totals as the admin, without the company's financial overview
 	staffDash := must("dashboard", call(t, "GET", staff+"/dashboard", staffToken, nil))
 	adminDash := data(call(t, "GET", admin+"/dashboard", adminToken, nil))
 	if fmt.Sprint(staffDash["totals"]) != fmt.Sprint(adminDash["totals"]) {
 		t.Errorf("staff totals %v != admin totals %v", staffDash["totals"], adminDash["totals"])
 	}
-	if staffDash["expenses"] == nil || fmt.Sprint(staffDash["expenses"]) != fmt.Sprint(adminDash["expenses"]) {
+	if staffDash["expenses"] != nil || adminDash["expenses"] == nil {
 		t.Errorf("financial overview: staff %v, admin %v", staffDash["expenses"], adminDash["expenses"])
 	}
 
+	// closing, reopening, cancelling and deleting are for the admin
 	for _, action := range []string{"close", "reopen", "cancel"} {
-		must(action+" invoice", call(t, "PATCH", staff+"/invoice/"+invoiceID+"/"+action, staffToken, map[string]string{}))
+		if res := call(t, "PATCH", staff+"/invoice/"+invoiceID+"/"+action, staffToken, map[string]string{}); res.Status != http.StatusForbidden {
+			t.Errorf("staff %s invoice: %d, want 403", action, res.Status)
+		}
+		must(action+" invoice", call(t, "PATCH", admin+"/invoice/"+invoiceID+"/"+action, adminToken, map[string]string{}))
 	}
-	must("delete payment", call(t, "DELETE", staff+"/payment/"+paymentID+"/delete", staffToken, nil))
-	must("delete invoice", call(t, "DELETE", staff+"/invoice/"+invoiceID+"/delete", staffToken, nil))
-	must("delete vehicle", call(t, "DELETE", staff+"/customer/"+customerID+"/vehicle/"+id(vehicle)+"/delete", staffToken, nil))
-	must("delete customer", call(t, "DELETE", staff+"/customer/"+customerID+"/delete", staffToken, nil))
+	for _, path := range []string{"/payment/" + paymentID + "/delete", "/invoice/" + invoiceID + "/delete",
+		"/customer/" + customerID + "/vehicle/" + id(vehicle) + "/delete", "/customer/" + customerID + "/delete"} {
+		if res := call(t, "DELETE", staff+path, staffToken, nil); res.Status != http.StatusForbidden {
+			t.Errorf("staff DELETE %s: %d, want 403", path, res.Status)
+		}
+		must("delete "+path, call(t, "DELETE", admin+path, adminToken, nil))
+	}
 }

@@ -1,3 +1,4 @@
+import { locale } from "@/core/locale"
 import type { Invoice, InvoicePayload, InvoiceStatus } from "@/core/types/invoice-types"
 import { addDays, daysUntil, toDateInput, todayInput } from "@/core/utils/format"
 import { invoiceBalance } from "@/core/utils/invoice-balance"
@@ -40,7 +41,8 @@ export function emptyLine(vatIncluded: boolean): LineState {
 	return { description: "", quantity: "1", unit_price: "", discount_percent: "0", tax_percent: vatIncluded ? String(DEFAULT_VAT_PERCENT) : "0" }
 }
 
-export function initialFormState(invoice: Invoice | undefined, vatIncluded: boolean): InvoiceFormState {
+/** A new invoice starts with the business's default payment terms; an existing one keeps its own. */
+export function initialFormState(invoice: Invoice | undefined, vatIncluded: boolean, defaultPaymentTerms = ""): InvoiceFormState {
 	return {
 		issueDate: invoice ? toDateInput(invoice.issue_date) : todayInput(),
 		dueDate: invoice ? toDateInput(invoice.due_date) : addDays(todayInput(), 30),
@@ -49,7 +51,7 @@ export function initialFormState(invoice: Invoice | undefined, vatIncluded: bool
 		refNumber: invoice?.ref_number ?? "",
 		attention: invoice?.attention ?? "",
 		projectName: invoice?.project_name ?? "",
-		paymentTerms: invoice?.payment_terms ?? "",
+		paymentTerms: invoice ? (invoice.payment_terms ?? "") : defaultPaymentTerms,
 		notes: invoice?.notes ?? "",
 		vatIncluded,
 		lines: invoice?.items?.length
@@ -139,7 +141,7 @@ export function toInvoicePayload(state: InvoiceFormState, customerId: number, ve
 	return {
 		customer_id: customerId,
 		vehicle_id: vehicleId,
-		currency: "AED",
+		currency: locale().currency,
 		issue_date: state.issueDate,
 		due_date: state.dueDate,
 		period_from: state.periodFrom,

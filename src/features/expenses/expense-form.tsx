@@ -9,7 +9,7 @@ import type { Expense, ExpensePayload } from "@/core/types/expense-types"
 import type { LocalFile } from "@/core/utils/attachments"
 import { confirmAction } from "@/core/utils/confirm"
 import { getErrorMessage } from "@/core/utils/error"
-import { formatDateTime, formatMoney, toDateInput, todayInput } from "@/core/utils/format"
+import { formatDateTime, formatMoney, toDateInput, todayInput, withCurrency } from "@/core/utils/format"
 import { showToast } from "@/core/utils/toast"
 import type { FormErrors } from "@/core/utils/validation"
 import { refreshAfter } from "@/hooks/query-client"
@@ -139,7 +139,7 @@ export function ExpenseForm({ expense }: { expense: Expense | null }) {
 	const saveLabel = saving ? (progress !== null && progress < 100 ? `Uploading… ${progress}%` : "Saving…") : expense ? "Save changes" : "Add expense"
 	return (
 		<FormPage title={expense ? "Edit expense" : "Add expense"} onBack={leave} footer={<Button label={saveLabel} busy={saving} disabled={unconfirmed} onPress={() => void submit()} style={{ flex: 1 }} />}>
-			<NumberField label="Amount (AED) *" large placeholder="0.00" value={form.amount} editable={!locked} error={errors.amount} onChangeText={(value) => set("amount", value)} />
+			<NumberField label={withCurrency("Amount") + " *"} large placeholder="0.00" value={form.amount} editable={!locked} error={errors.amount} onChangeText={(value) => set("amount", value)} />
 			<DateField label="Date *" min={EARLIEST_EXPENSE_DATE} max={todayInput()} value={form.date} disabled={locked} error={errors.date} onChange={(value) => set("date", value)} />
 			<CategoryField value={form.categoryId} saved={expense ? { id: String(expense.category_id), name: expense.category_name } : undefined} disabled={locked} error={errors.category} onChange={(value) => set("categoryId", value)} />
 			<TextField label="Description *" maxLength={200} placeholder="e.g. Diesel for truck DXB 12345" value={form.description} editable={!locked} error={errors.description} onChangeText={(value) => set("description", value)} />

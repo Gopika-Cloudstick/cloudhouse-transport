@@ -55,29 +55,21 @@ func cleanStaffInput(input *StaffInput) string {
 	return ""
 }
 
+// findStaff loads a staff account of the signed-in user's business. Admins and other businesses' users are not found.
 func findStaff(c echo.Context) (models.User, bool) {
-	var staff models.User
 	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
-		return staff, false
+	if err != nil || id <= 0 {
+		return models.User{}, false
 	}
-	return staff, config.DB.Where("id = ? AND role = ?", id, RoleMechanic).First(&staff).Error == nil
-}
-
-func emailTaken(email string, exceptID uint) bool {
-	var count int64
-	config.DB.Model(&models.User{}).Where("lower(email) = ? AND id <> ?", strings.ToLower(email), exceptID).Count(&count)
-	return count > 0
+	return findMember(config.DB, businessOf(c), uint(id), RoleMechanic)
 }
 
 // ListStaff lists everyone who works in the app: the admin first, then the staff by name. The admin is only shown here;
 // the update, reset-password and delete routes accept staff accounts only (findStaff).
 func ListStaff(c echo.Context) error {
-	var staff []models.User
-	if _, err := FindActiveUser(c.Param("user_id")); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
-	if err := config.DB.Where("role IN ?", []string{auth.RoleAdmin, RoleMechanic}).Order("CASE WHEN role = 'admin' THEN 0 ELSE 1 END, name ASC, id ASC").Find(&staff).Error; err != nil {
+	staff := []models.User{}
+	if err := businessMembers(config.DB, businessOf(c)).
+		Order("CASE WHEN business_memberships.role = 'admin' THEN 0 ELSE 1 END, users.name ASC, users.id ASC").Scan(&staff).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't list the staff"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": staff})
@@ -85,13 +77,10 @@ func ListStaff(c echo.Context) error {
 
 // CreateStaff adds an active staff account with a generated password. The password is returned once, in this
 // response, so it can be given to the staff member; only its hash is stored.
-// Staff have the same access as the admin, including this section.
+// The staff member works in the signed-in user's business.
 func CreateStaff(c echo.Context) error {
 	var input StaffInput
-	creator, err := FindActiveUser(c.Param("user_id"))
-	if err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
+	creator := auth.CurrentUser(c)
 	if err := c.Bind(&input); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid input"})
 	}
@@ -117,7 +106,13 @@ func CreateStaff(c echo.Context) error {
 		Name: input.Name, Email: input.Email, PasswordHash: hash, Role: RoleMechanic, Phone: input.Phone, Address: input.Address,
 		City: input.City, PostalCode: input.PostalCode, State: input.State, Country: input.Country, IsActive: &isActive, CreatedBy: &creator.ID,
 	}
-	if err := config.DB.Create(&staff).Error; err != nil {
+	err = config.DB.Transaction(func(tx *gorm.DB) error {
+		return createMember(tx, businessOf(c), &staff, &creator.ID)
+	})
+	if response, limited := planLimitResponse(c, err); limited {
+		return response
+	}
+	if err != nil {
 		if emailTaken(input.Email, 0) {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with this email already exists"})
 		}
@@ -130,9 +125,6 @@ func CreateStaff(c echo.Context) error {
 // of any open session is refused, and they cannot sign in.
 func UpdateStaff(c echo.Context) error {
 	var input StaffInput
-	if _, err := FindActiveUser(c.Param("user_id")); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	staff, found := findStaff(c)
 	if !found {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Staff member not found"})
@@ -153,22 +145,29 @@ func UpdateStaff(c echo.Context) error {
 		"name": input.Name, "email": input.Email, "phone": input.Phone, "address": input.Address,
 		"city": input.City, "postal_code": input.PostalCode, "state": input.State, "country": input.Country,
 	}
-	if input.IsActive != nil {
-		updates["is_active"] = *input.IsActive
+	err := config.DB.Transaction(func(tx *gorm.DB) error {
+		// scope: staff found in this business (findStaff)
+		if err := tx.Model(&models.User{}).Where("id = ?", staff.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if input.IsActive != nil {
+			return setMemberActive(tx, businessOf(c), staff.ID, *input.IsActive)
+		}
+		return nil
+	})
+	if response, limited := planLimitResponse(c, err); limited {
+		return response
 	}
-	if err := config.DB.Model(&staff).Updates(updates).Error; err != nil {
+	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to update the staff member, please try again"})
 	}
-	config.DB.First(&staff, staff.ID)
+	staff, _ = findMember(config.DB, businessOf(c), staff.ID)
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Staff member updated successfully", "data": staff})
 }
 
 // ResetStaffPassword sets a staff member's new password, typed by the person resetting it, and signs out all of their
 // open sessions. Passwords are generated only when a staff member is added.
 func ResetStaffPassword(c echo.Context) error {
-	if _, err := FindActiveUser(c.Param("user_id")); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	staff, found := findStaff(c)
 	if !found {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Staff member not found"})
@@ -192,7 +191,8 @@ func ResetStaffPassword(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Could not reset the password, please try again"})
 	}
-	if err := config.DB.Model(&staff).Updates(map[string]interface{}{"password_hash": hash, "password_changed_at": gorm.Expr("NOW()")}).Error; err != nil {
+	// scope: staff found in this business (findStaff)
+	if err := config.DB.Model(&models.User{}).Where("id = ?", staff.ID).Updates(map[string]interface{}{"password_hash": hash, "password_changed_at": gorm.Expr("NOW()")}).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Could not reset the password, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Password changed for " + staff.Name})
@@ -202,9 +202,6 @@ func ResetStaffPassword(c echo.Context) error {
 // be deactivated.
 func DeleteStaff(c echo.Context) error {
 	var expenseCount, attachmentCount int64
-	if _, err := FindActiveUser(c.Param("user_id")); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	staff, found := findStaff(c)
 	if !found {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Staff member not found"})
@@ -212,15 +209,18 @@ func DeleteStaff(c echo.Context) error {
 	if staff.ID == auth.CurrentUser(c).ID {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "You cannot delete your own account"})
 	}
-	config.DB.Model(&models.Expense{}).Where("created_by = ?", staff.ID).Count(&expenseCount)
+	// Counted across every business: the user row is shared, and expenses keep pointing at the person who recorded them.
+	config.DB.Model(&models.Expense{}).Where("created_by = ?", staff.ID).Count(&expenseCount) // scope: global on purpose (see above)
 	if expenseCount > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This staff member has recorded expenses, so they cannot be deleted. Deactivate them instead"})
 	}
-	config.DB.Model(&models.ExpenseAttachment{}).Where("uploaded_by = ?", staff.ID).Count(&attachmentCount)
+	config.DB.Model(&models.ExpenseAttachment{}).Where("uploaded_by = ?", staff.ID).Count(&attachmentCount) // scope: global on purpose
 	if attachmentCount > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This staff member has attached files to expenses, so they cannot be deleted. Deactivate them instead"})
 	}
-	if err := config.DB.Delete(&staff).Error; err != nil {
+	// The membership goes with the user (ON DELETE CASCADE).
+	// scope: staff found in this business (findStaff)
+	if err := config.DB.Delete(&models.User{}, staff.ID).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to delete the staff member, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Staff member deleted successfully"})

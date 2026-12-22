@@ -1,4 +1,5 @@
-import { PERMISSIONS, userCan } from "@/core/permissions"
+import { DEFAULT_LOCALE, resetLocale, setLocale, zoneOffsetMs } from "@/core/locale"
+import { moduleOn, PERMISSIONS, userCan } from "@/core/permissions"
 import { checkExpense } from "@/core/rules/expense-rules"
 import { checkInvoiceForm, dueNote, hasExtraDecimals, initialFormState, invoiceActions, statusLabel, toInvoicePayload, withIssueDate, withVat } from "@/core/rules/invoice-rules"
 import type { InvoiceFormState } from "@/core/rules/invoice-rules"
@@ -7,7 +8,11 @@ import { previewNumber } from "@/core/rules/settings-rules"
 import type { InvoiceStatus } from "@/core/types/invoice-types"
 import { addFiles } from "@/core/utils/attachments"
 import { invoiceFileName, whatsappNumber } from "@/core/utils/invoice-share"
+import { bytesToBase64 } from "@/core/utils/base64"
+import { formatCompact, formatDateTime, formatMoney, todayInput, withCurrency } from "@/core/utils/format"
+import { amountInWords } from "@/core/utils/invoice-calc"
 import { toQueryString } from "@/core/utils/query"
+import { supportOutcome } from "@/features/settings/support-access-screen"
 
 beforeAll(() => jest.useFakeTimers({ now: new Date("2026-12-15T21:30:00Z") }))
 afterAll(() => jest.useRealTimers())
@@ -127,10 +132,75 @@ describe("other rules", () => {
 		expect(userCan(user, PERMISSIONS.invoiceDelete)).toBe(false)
 		expect(userCan(null, PERMISSIONS.invoiceView)).toBe(false)
 	})
+	it("allows nothing when the session has no permission list", () => {
+		const old = { id: 1, name: "A", email: "a@b.co", role: "admin" }
+		for (const permission of Object.values(PERMISSIONS)) expect(userCan(old, permission)).toBe(false)
+	})
+	it("knows which modules are on", () => {
+		const user = { id: 1, name: "A", email: "a@b.co", role: "admin", permissions: [], modules: ["dashboard", "customers"] }
+		expect(moduleOn(user, "customers")).toBe(true)
+		expect(moduleOn(user, "expenses")).toBe(false)
+		expect(moduleOn({ ...user, modules: undefined }, "expenses")).toBe(true)
+		expect(moduleOn(null, "customers")).toBe(false)
+	})
+	it("encodes bytes as base64", () => {
+		const bytes = (text: string) => new Uint8Array([...text].map((c) => c.charCodeAt(0)))
+		expect(["", "f", "fo", "foo", "foob", "fooba", "foobar"].map((t) => bytesToBase64(bytes(t)))).toEqual(["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"])
+		expect(bytesToBase64(new Uint8Array([255, 0, 254]))).toBe("/wD+")
+	})
 	it("makes WhatsApp numbers, file names and addresses", () => {
 		expect(whatsappNumber("0501234567", "UAE")).toBe("971501234567")
 		expect(whatsappNumber("+91 98765", "Other")).toBe("9198765")
 		expect(invoiceFileName("INV/2026 1")).toBe("Invoice-INV_2026_1.pdf")
 		expect(toQueryString({ search: "a&b", page: 0, status: "" })).toBe("?search=a%26b&page=0")
+	})
+})
+
+describe("business locale", () => {
+	afterEach(() => resetLocale())
+	const business = { id: 2, name: "Riyadh Haulage", code: "riyadh", status: "active", currency: "SAR", currency_major_name: "Riyals", currency_minor_name: "Halalas", currency_decimals: 2, timezone: "Asia/Riyadh", tax_label: "VAT", tax_id_label: "VAT No.", logo_updated_at: null }
+
+	it("defaults to AED in Dubai, as the first business always had", () => {
+		expect(DEFAULT_LOCALE.currency).toBe("AED")
+		expect(formatMoney(1234.5)).toBe("AED 1,234.50")
+		expect(withCurrency("Amount")).toBe("Amount (AED)")
+		expect(amountInWords(6804.5)).toBe("AED Six Thousand Eight Hundred Four and Fifty Fils Only")
+		// 21:30 UTC on 15 Dec is already 16 Dec in Dubai
+		expect(todayInput()).toBe("2026-12-16")
+	})
+	it("follows the business's currency and time zone", () => {
+		setLocale(business)
+		expect(formatMoney(1234.5)).toBe("SAR 1,234.50")
+		expect(formatCompact(2500)).toBe("SAR 2.5K")
+		expect(withCurrency("Unit price")).toBe("Unit price (SAR)")
+		expect(amountInWords(10.25)).toBe("SAR Ten and Twenty Five Halalas Only")
+		// 21:30 UTC is 00:30 the next day in Riyadh (UTC+3)
+		expect(todayInput()).toBe("2026-12-16")
+		expect(formatDateTime("2026-12-15T21:30:00Z")).toBe("16 Dec 2026, 00:30")
+		expect(previewNumber("INV", true, 4, 7)).toBe("INV-2026-0007")
+	})
+	it("uses the zone's real offset, daylight saving time included", () => {
+		expect(zoneOffsetMs("Asia/Dubai", Date.UTC(2026, 0, 1))).toBe(4 * 3600000)
+		expect(zoneOffsetMs("Asia/Kolkata", Date.UTC(2026, 0, 1))).toBe(5.5 * 3600000)
+		expect(zoneOffsetMs("Europe/London", Date.UTC(2026, 6, 1))).toBe(3600000)
+		expect(zoneOffsetMs("Europe/London", Date.UTC(2026, 0, 1))).toBe(0)
+		setLocale({ ...business, timezone: "America/New_York" })
+		// 21:30 UTC on 15 Dec is 16:30 the same day in New York
+		expect(todayInput()).toBe("2026-12-15")
+	})
+	it("keeps the defaults for a session without a business", () => {
+		setLocale(undefined)
+		expect(formatMoney(1)).toBe("AED 1.00")
+	})
+})
+
+describe("support access history", () => {
+	it("says how a session ended", () => {
+		expect(supportOutcome({ state: "active", ended_by: "" })).toBe("")
+		expect(supportOutcome({ state: "ended", ended_by: "business_user" })).toBe("Ended in the app")
+		expect(supportOutcome({ state: "ended", ended_by: "expired" })).toBe("Time ran out")
+		expect(supportOutcome({ state: "ended", ended_by: "something new" })).toBe("Ended")
+		expect(supportOutcome({ state: "ended", ended_by: "replaced" })).toBe("Code replaced before use")
+		expect(supportOutcome({ state: "ended", ended_by: "" })).toBe("Time ran out")
 	})
 })

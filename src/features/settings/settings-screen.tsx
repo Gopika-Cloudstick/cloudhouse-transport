@@ -77,6 +77,7 @@ export function SettingsScreen() {
 						{ label: "Invoice numbering", note: "Prefix, digits and the next number", icon: "hash", tone: "accent", path: "/settings/invoice-number", shown: maySettings },
 						{ label: "Expense categories", note: "Add, rename or switch off categories", icon: "tag", tone: "warning", path: "/expenses/categories", shown: mayCategories },
 						{ label: "Staff", note: "Who can sign in to the app", icon: "customers", tone: "success", path: "/staff", shown: mayStaff },
+						{ label: "Support access", note: "When CloudHouse support signed in, and why", icon: "lock", tone: "neutral", path: "/settings/support", shown: maySettings },
 					]}
 				/>
 				<Menu title="Your account" items={[{ label: "Change password", note: "Other devices are signed out", icon: "key", tone: "neutral", path: "/settings/password", shown: true }]} />

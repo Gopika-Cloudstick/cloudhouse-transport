@@ -1,6 +1,7 @@
+import { locale } from "@/core/locale"
 import type { Invoice } from "@/core/types/invoice-types"
 import type { CompanyDetails } from "@/core/types/setting-types"
-import { customerPersonName, formatMoney } from "@/core/utils/format"
+import { currencyCode, customerPersonName, formatMoney } from "@/core/utils/format"
 import { amountInWords, formatInvoiceDate, formatNumber, lineVat, round2 } from "@/core/utils/invoice-calc"
 import { invoiceHasVat } from "@/core/utils/invoice-vat"
 
@@ -22,6 +23,18 @@ export interface DocumentOptions {
 	target: "screen" | "print"
 	/** iOS prints one CSS pixel as one point (1/72 inch) where browsers use 1/96 inch, so sizes shrink to match. */
 	scale?: number
+	/** The business's logo as a data: URI (PNG, JPEG or WEBP checked by the server), printed above the seller. */
+	logo?: string
+}
+
+/** The tax wording printed on the invoice: the business's own, or the locale's. */
+function taxWords(company: CompanyDetails): { tax: string; taxId: string } {
+	return { tax: company.tax_label?.trim() || locale().taxLabel, taxId: company.tax_id_label?.trim() || locale().taxIdLabel }
+}
+
+/** Only an image data URI the server could have sent is put in the page; anything else is left out. */
+export function safeLogo(logo: string | undefined): string {
+	return logo && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) ? logo : ""
 }
 
 const COLUMNS = 9
@@ -55,8 +68,9 @@ function dueDate(invoice: Invoice): string {
 	return !due || due === formatInvoiceDate(invoice.issue_date) ? "On receipt" : due
 }
 
-function header(invoice: Invoice, company: CompanyDetails): string {
+function header(invoice: Invoice, company: CompanyDetails, logo: string): string {
 	const { customer } = invoice
+	const { taxId } = taxWords(company)
 	const period = invoice.period_from && invoice.period_to ? `${formatInvoiceDate(invoice.period_from)} to ${formatInvoiceDate(invoice.period_to)}` : ""
 	const fact = (name: string, value: string, className = "") => (value ? `<dt>${name}</dt><dd${className ? ` class="${className}"` : ""}>${value}</dd>` : "")
 	const contact =
@@ -64,9 +78,9 @@ function header(invoice: Invoice, company: CompanyDetails): string {
 			? `<div class="row"><div class="cell">${invoice.attention ? `Attn: <b>${e(invoice.attention)}</b>` : ""}</div><div class="cell">${invoice.project_name ? `Project name: <b>${e(invoice.project_name)}</b>` : ""}</div></div>`
 			: ""
 	return `<div class="box">
-<div class="row"><div class="cell"><div class="name">${e(company.company_name)}</div>${line(company.company_address)}${companyPhone(company.company_phone ?? "")}${line(company.company_email, "Email ")}${line(company.company_trn, "TRN : ", "strong")}</div>
+<div class="row"><div class="cell">${logo ? `<img class="logo" src="${logo}" alt="">` : ""}<div class="name">${e(company.company_name)}</div>${line(company.company_address)}${companyPhone(company.company_phone ?? "")}${line(company.company_email, "Email ")}${line(company.company_trn, `${e(taxId)} : `, "strong")}</div>
 <div class="cell"><dl>${fact("Invoice Date :", formatInvoiceDate(invoice.issue_date))}${fact("Invoice Due date :", dueDate(invoice))}${fact("Invoice period :", period)}</dl></div></div>
-<div class="row"><div class="cell"><div class="name">${e(customer.company || customer.name)}</div>${line(customerPersonName(customer))}${line(customer.address)}${line(customer.phone, "Phone: ")}${line(customer.tax_id, "TRN : ")}</div>
+<div class="row"><div class="cell"><div class="name">${e(customer.company || customer.name)}</div>${line(customerPersonName(customer))}${line(customer.address)}${line(customer.phone, "Phone: ")}${line(customer.tax_id, `${e(taxId)} : `)}</div>
 <div class="cell"><dl>${fact("Invoice No:", e(invoice.invoice_number), "strong")}${fact("Ref Number :", e(invoice.ref_number))}</dl></div></div>
 ${contact}</div>`
 }
@@ -74,7 +88,9 @@ ${contact}</div>`
 /** Deductions are often typed as "Less: advance"; the word is printed once, not twice. */
 const withoutLess = (text: string) => text.replace(/^\s*less\s*:\s*/i, "")
 
-function table(invoice: Invoice): string {
+function table(invoice: Invoice, company: CompanyDetails): string {
+	const tax = e(taxWords(company).tax)
+	const code = e(currencyCode(invoice.currency))
 	const items = invoice.items ?? []
 	const deductions = invoice.deductions ?? []
 	// when the invoice charges VAT on some lines, a 0% line is shown as "Not included"
@@ -90,15 +106,15 @@ function table(invoice: Invoice): string {
 	const total = (name: string, amount: string, className = "") => `<tr${className ? ` class="${className}"` : ""}><td></td><td class="r pre" colspan="7">${name}</td><td class="r">${amount}</td></tr>`
 	const less =
 		deductions.length > 0
-			? total("Total Including VAT (before deductions)", formatMoney(round2(invoice.subtotal + invoice.tax_total))) + deductions.map((item) => total(`Less: ${e(withoutLess(item.description))}`, `-${formatMoney(item.amount)}`)).join("")
+			? total(`Total Including ${tax} (before deductions)`, formatMoney(round2(invoice.subtotal + invoice.tax_total))) + deductions.map((item) => total(`Less: ${e(withoutLess(item.description))}`, `-${formatMoney(item.amount)}`)).join("")
 			: ""
 	const columns = `<colgroup><col class="w-sl"><col><col class="w-qty"><col class="w-unit"><col class="w-disc"><col class="w-vat"><col class="w-tax"><col class="w-amt"><col class="w-amt"></colgroup>`
 	// Two tables with the same columns: the item table grows to fill the page, the totals table under it keeps its size.
 	return `<table class="items">${columns}
-<thead><tr><th>SL. No</th><th>Description</th><th>Quantity (Nos)</th><th>Unit Price (AED)</th><th>Discount</th><th>VAT Rate</th><th>Taxable value (AED)</th><th>VAT Amount (AED)</th><th>Gross Amount (AED)</th></tr></thead>
+<thead><tr><th>SL. No</th><th>Description</th><th>Quantity (Nos)</th><th>Unit Price (${code})</th><th>Discount</th><th>${tax} Rate</th><th>Taxable value (${code})</th><th>${tax} Amount (${code})</th><th>Gross Amount (${code})</th></tr></thead>
 <tbody>${rows}${fillRow}</tbody>
 </table>
-<table class="totals">${columns}<tbody>${total("Taxable Amount", formatMoney(invoice.subtotal))}${total("Total VAT", formatMoney(invoice.tax_total))}${less}${total(deductions.length > 0 ? "Net Payable Amount" : "Total Including VAT", formatMoney(invoice.total), "strong")}<tr class="strong"><td class="r" colspan="2">In Words</td><td class="c" colspan="7">${e(amountInWords(invoice.total))}</td></tr></tbody>
+<table class="totals">${columns}<tbody>${total("Taxable Amount", formatMoney(invoice.subtotal))}${total(`Total ${tax}`, formatMoney(invoice.tax_total))}${less}${total(deductions.length > 0 ? "Net Payable Amount" : `Total Including ${tax}`, formatMoney(invoice.total), "strong")}<tr class="strong"><td class="r" colspan="2">In Words</td><td class="c" colspan="7">${e(amountInWords(invoice.total))}</td></tr></tbody>
 </table>`
 }
 
@@ -109,7 +125,8 @@ function footer(invoice: Invoice, company: CompanyDetails): string {
 	const bank = hasBank
 		? `<div>BANK DETAILS:</div><div>${payee}</div>${line(company.bank_account_no, "Account No. ")}${line(company.bank_iban, "IBAN : ")}${line(company.bank_name)}${line(company.bank_branch, "Branch: ")}${line(company.bank_swift, "SWIFT CODE: ")}`
 		: `<div>${e((company.company_name || "").toUpperCase())}</div>`
-	return `<div class="after">${text("Payment terms:", invoice.payment_terms, "terms")}${text("Notes:", invoice.notes)}<p>Please make all cheques payable to:</p><div class="bank">${bank}</div><p class="generated">This is an electronically generated invoice which does not require a signature or company stamp</p></div>`
+	const note = company.invoice_footer_note?.trim() ? `<p class="note">${e(company.invoice_footer_note.trim())}</p>` : ""
+	return `<div class="after">${text("Payment terms:", invoice.payment_terms, "terms")}${text("Notes:", invoice.notes)}<p>Please make all cheques payable to:</p><div class="bank">${bank}</div>${note}<p class="generated">This is an electronically generated invoice which does not require a signature or company stamp</p></div>`
 }
 
 function styles({ fonts, target, scale = 1 }: DocumentOptions): string {
@@ -161,14 +178,16 @@ tr{break-inside:avoid;page-break-inside:avoid}
 .terms{font-style:italic}
 .bank{margin:${u(8)} 0 ${u(20)};font-weight:700;line-height:1.6}
 .generated{font-weight:700;font-style:italic}
+.note{margin-bottom:${u(10)};white-space:pre-wrap;overflow-wrap:anywhere}
+.logo{display:block;max-width:${u(180)};max-height:${u(60)};margin-bottom:${u(6)};object-fit:contain}
 .cancelled{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);padding:0 ${u(24)};border:${u(6)} solid rgba(0,0,0,.14);color:rgba(0,0,0,.14);font-size:${u(72)};line-height:1.3;font-weight:700;letter-spacing:${u(4)};white-space:nowrap}`
 }
 
 export function buildInvoiceHtml(invoice: Invoice, company: CompanyDetails, options: DocumentOptions): string {
 	return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="${options.target === "screen" ? "width=794" : "width=device-width, initial-scale=1"}"><title>${e(invoice.invoice_number)}</title><style>${styles(options)}</style></head><body><div class="sheet">
 ${invoice.status === "cancelled" ? '<div class="cancelled">CANCELLED</div>' : ""}<h1>TAX INVOICE</h1>
-${header(invoice, company)}
-${table(invoice)}
+${header(invoice, company, safeLogo(options.logo))}
+${table(invoice, company)}
 ${footer(invoice, company)}
 </div></body></html>`
 }

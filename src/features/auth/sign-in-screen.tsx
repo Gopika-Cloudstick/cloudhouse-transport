@@ -17,7 +17,7 @@ import { Icon } from "@/ui/icon"
 import type { IconName } from "@/ui/icon"
 import { Notice } from "@/ui/layout"
 import { Txt } from "@/ui/text"
-import { signIn, signOut } from "./session"
+import { signIn, signInWithSupportCode, signOut } from "./session"
 
 const FEATURES: { icon: IconName; label: string }[] = [
 	{ icon: "invoices", label: "Invoices" },
@@ -73,7 +73,7 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	const user = useAppSelector((state) => state.auth.user)
 	const [email, setEmail] = useState(again ? (user?.email ?? "") : "")
 	const [password, setPassword] = useState("")
-	const [errors, setErrors] = useState<FormErrors<"email" | "password">>({})
+	const [errors, setErrors] = useState<FormErrors<"email" | "password" | "code">>({})
 	const [error, setError] = useState("")
 	const [busy, setBusy] = useState(false)
 	const emailInput = useRef<Input>(null)
@@ -107,6 +107,27 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	}
 	// no more than 30% of the screen: on a small phone the focused field must not be pushed up out of view
 	const keepBelow = inputBottom > 0 && buttonBottom > 0 ? Math.min(Math.max(KEYBOARD_GAP, buttonBottom - inputBottom + KEYBOARD_GAP), window.height * 0.3) : FALLBACK_ROOM
+
+	// CloudHouse support signs in with a one-time code from the platform console instead of a password
+	const [supportMode, setSupportMode] = useState(false)
+	const [code, setCode] = useState("")
+	const submitCode = async () => {
+		if (busy) return
+		const cleaned = code.replace(/[\s-]/g, "")
+		if (cleaned.length !== 8) {
+			setErrors({ code: "Enter the 8-character code from the CloudHouse console" })
+			return
+		}
+		Keyboard.dismiss()
+		setBusy(true)
+		setError("")
+		try {
+			await signInWithSupportCode(cleaned)
+		} catch (problem) {
+			setError(getErrorMessage(problem))
+			setBusy(false)
+		}
+	}
 
 	const submit = async () => {
 		if (busy) return
@@ -185,59 +206,110 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 						<Txt v="muted" style={{ fontSize: 14, marginTop: 6, marginBottom: 24 }}>
 							{again ? "Your session has ended. Sign in to continue where you left off." : "Use your work email and password."}
 						</Txt>
-						<View style={{ gap: 16 }}>
-							<TextField
-								inputRef={emailInput}
-								label="Email"
-								placeholder="you@company.com"
-								keyboardType="email-address"
-								autoCapitalize="none"
-								autoCorrect={false}
-								autoComplete="username"
-								textContentType="username"
-								returnKeyType="next"
-								submitBehavior="submit"
-								onSubmitEditing={() => passwordInput.current?.focus()}
-								onFocus={() => focus("email")}
-								value={email}
-								error={errors.email}
-								onChangeText={(value) => {
-									setEmail(value)
-									setErrors((current) => ({ ...current, email: undefined }))
-								}}
-							/>
-							<PasswordField
-								inputRef={passwordInput}
-								label="Password"
-								placeholder="Enter your password"
-								autoComplete="current-password"
-								textContentType="password"
-								returnKeyType="go"
-								onSubmitEditing={() => void submit()}
-								onFocus={() => focus("password")}
-								value={password}
-								error={errors.password}
-								onChangeText={(value) => {
-									setPassword(value)
-									setErrors((current) => ({ ...current, password: undefined }))
-								}}
-							/>
-							{error ? <Notice tone="danger" text={error} /> : null}
-						</View>
-						<View
-							style={{ marginTop: 24 }}
-							onLayout={(event) => {
-								setButtonBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)
-								// an error message above moved the button, and maybe the focused box: measure that again
-								measureFocused()
-							}}
-						>
-							<Button label={busy ? "Signing in…" : "Sign in"} busy={busy} onPress={() => void submit()} />
-						</View>
-						{again ? <Button small kind="plain" label="Sign out and close open forms" disabled={busy} onPress={() => void signOut()} style={{ marginTop: 8 }} /> : null}
-						<Txt v="muted" align="center" style={{ marginTop: 18 }}>
-							Forgot your password? Ask a colleague with admin access to reset it.
-						</Txt>
+						{supportMode ? (
+							<View style={{ gap: 16 }}>
+								<Notice tone="warning" text="For CloudHouse support staff. The session is recorded, shown to the business and ends after 60 minutes at most." />
+								<TextField
+									label="Support code"
+									placeholder="ABCD2345"
+									autoCapitalize="characters"
+									autoCorrect={false}
+									autoComplete="off"
+									maxLength={12}
+									returnKeyType="go"
+									onSubmitEditing={() => void submitCode()}
+									value={code}
+									error={errors.code}
+									onChangeText={(value) => {
+										setCode(value)
+										setErrors((current) => ({ ...current, code: undefined }))
+									}}
+								/>
+								{error ? <Notice tone="danger" text={error} /> : null}
+								<Button label={busy ? "Starting…" : "Start support session"} busy={busy} onPress={() => void submitCode()} />
+								<Button
+									small
+									kind="plain"
+									label="Back to normal sign-in"
+									disabled={busy}
+									onPress={() => {
+										setSupportMode(false)
+										setError("")
+										setErrors({})
+									}}
+								/>
+							</View>
+						) : (
+							<>
+								<View style={{ gap: 16 }}>
+									<TextField
+										inputRef={emailInput}
+										label="Email"
+										placeholder="you@company.com"
+										keyboardType="email-address"
+										autoCapitalize="none"
+										autoCorrect={false}
+										autoComplete="username"
+										textContentType="username"
+										returnKeyType="next"
+										submitBehavior="submit"
+										onSubmitEditing={() => passwordInput.current?.focus()}
+										onFocus={() => focus("email")}
+										value={email}
+										error={errors.email}
+										onChangeText={(value) => {
+											setEmail(value)
+											setErrors((current) => ({ ...current, email: undefined }))
+										}}
+									/>
+									<PasswordField
+										inputRef={passwordInput}
+										label="Password"
+										placeholder="Enter your password"
+										autoComplete="current-password"
+										textContentType="password"
+										returnKeyType="go"
+										onSubmitEditing={() => void submit()}
+										onFocus={() => focus("password")}
+										value={password}
+										error={errors.password}
+										onChangeText={(value) => {
+											setPassword(value)
+											setErrors((current) => ({ ...current, password: undefined }))
+										}}
+									/>
+									{error ? <Notice tone="danger" text={error} /> : null}
+								</View>
+								<View
+									style={{ marginTop: 24 }}
+									onLayout={(event) => {
+										setButtonBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)
+										// an error message above moved the button, and maybe the focused box: measure that again
+										measureFocused()
+									}}
+								>
+									<Button label={busy ? "Signing in…" : "Sign in"} busy={busy} onPress={() => void submit()} />
+								</View>
+								{again ? <Button small kind="plain" label="Sign out and close open forms" disabled={busy} onPress={() => void signOut()} style={{ marginTop: 8 }} /> : null}
+								<Txt v="muted" align="center" style={{ marginTop: 18 }}>
+									Forgot your password? Ask a colleague with admin access to reset it.
+								</Txt>
+								{again ? null : (
+									<Button
+										small
+										kind="plain"
+										label="Support sign-in"
+										disabled={busy}
+										style={{ marginTop: 6 }}
+										onPress={() => {
+											setSupportMode(true)
+											setError("")
+											setErrors({})
+										}}
+									/>
+								)}
+							</>
+						)}
 					</View>
 				</View>
 			</KeyboardAwareScrollView>

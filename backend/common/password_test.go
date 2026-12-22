@@ -51,3 +51,20 @@ func TestGeneratePassword(t *testing.T) {
 		seen[password] = true
 	}
 }
+
+func TestCheckSignInPassword(t *testing.T) {
+	hash, err := HashPassword("Correct-horse-9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !CheckSignInPassword(true, hash, "Correct-horse-9") {
+		t.Error("the right password was refused")
+	}
+	if CheckSignInPassword(true, hash, "wrong") || CheckSignInPassword(true, "", "") {
+		t.Error("a wrong password or an account without one was accepted")
+	}
+	// no account: always refused, even for the placeholder's own text
+	if CheckSignInPassword(false, hash, "Correct-horse-9") || CheckSignInPassword(false, "", "no account has this password") {
+		t.Error("a sign-in without an account was accepted")
+	}
+}

@@ -49,12 +49,23 @@ var allPermissions = []string{
 	PermExpenseCategoryManage, PermStaffManage, PermSettingsManage,
 }
 
-// rolePermissions is the single list of what each role may do. The login and session responses send it to the frontend,
-// which only reads it; routes check it with Require (or Can inside a handler).
-// There is no difference between the admin and staff: every account that can sign in may do everything.
+// staffPermissions is the day-to-day work: customers, invoices, recording payments and their own expenses. Staff do not
+// see the company's finances or other people's expenses, and cannot delete records, cancel or write off invoices,
+// manage banks, categories, staff or settings.
+var staffPermissions = []string{
+	PermDashboardView,
+	PermCustomerView, PermCustomerCreate, PermCustomerEdit,
+	PermInvoiceView, PermInvoiceCreate, PermInvoiceEdit,
+	PermPaymentCreate, PermBankView,
+	PermExpenseCreate, PermExpenseViewOwn, PermExpenseEdit,
+}
+
+// rolePermissions is the single list of what each role may do. The login and session responses send it to the frontend
+// (filtered by the business's modules), which only reads it; routes check it with Require (or Can inside a handler).
+// The Business Admin may do everything in their business; Staff get staffPermissions.
 var rolePermissions = map[string][]string{
 	RoleAdmin: allPermissions,
-	RoleStaff: allPermissions,
+	RoleStaff: staffPermissions,
 }
 
 // CanSignIn reports whether accounts with this role may sign in.

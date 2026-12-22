@@ -23,6 +23,7 @@
     "android",
     "ios",
     "dist",
-    "scripts"
+    "scripts",
+    "superadmin-web"
   ]
 }
