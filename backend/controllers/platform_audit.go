@@ -85,6 +85,15 @@ func truncate(value string, max int) string {
 	return string([]rune(value)[:max])
 }
 
+// ListAuditActions feeds the action filter on the Audit Log page: every action that has been recorded.
+func ListAuditActions(c echo.Context) error {
+	actions := []string{}
+	if err := config.DB.Model(&models.PlatformAudit{}).Distinct("action").Order("action").Pluck("action", &actions).Error; err != nil { // scope: platform table
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the activity log"})
+	}
+	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": actions})
+}
+
 // ListAudit lists platform actions, newest first, optionally for one business, one action or one admin.
 func ListAudit(c echo.Context) error {
 	page, limit := PageParams(c.QueryParam("page"), c.QueryParam("limit"))

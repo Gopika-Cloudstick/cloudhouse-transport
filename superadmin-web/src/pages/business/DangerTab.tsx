@@ -2,10 +2,11 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
+import { toast } from "../../ui/toast"
 import type { Business, BusinessDeletion, BusinessExport, DeletionInput } from "../../api/types"
 import { Alert, EmptyState, ErrorState, Loading } from "../../ui/Feedback"
-import { Button, TextArea, TextField } from "../../ui/Form"
-import { ConfirmWithReason, Modal } from "../../ui/Dialogs"
+import { TextField } from "../../ui/Form"
+import { ConfirmWithReason, Modal, ReasonBox } from "../../ui/Dialogs"
 import { DeletionStatusPill, ExportStatusPill, formatBytes, formatDateTime } from "../../ui/Status"
 
 const WORKING = new Set(["pending", "running", "confirmed"])
@@ -37,12 +38,12 @@ async function saveDownload(exportId: number) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-/** Export of the business's data, and its permanent deletion. Deletion needs an archived business and an export. */
-export function DangerTab({ business }: { business: Business }) {
+/** Export of the business's data, and its permanent deletion. Deletion needs an archived business and an export.
+ * onDeleted runs once the final deletion is confirmed: as in POS, the console then leaves the business's page, which is
+ * about to stop existing (the worker deletes it within moments). */
+export function DangerTab({ business, onDeleted }: { business: Business; onDeleted?: () => void }) {
 	const queryClient = useQueryClient()
 	const [dialog, setDialog] = useState<"export" | "request" | "cancel" | "confirm" | null>(null)
-	const [done, setDone] = useState("")
-	const [failure, setFailure] = useState("")
 	const exports = useQuery({
 		queryKey: ["exports", business.id],
 		queryFn: () => platformApi.exports(business.id),
@@ -63,7 +64,7 @@ export function DangerTab({ business }: { business: Business }) {
 	const download = useMutation({
 		mutationFn: (id: number) => saveDownload(id),
 		onSuccess: () => refresh(),
-		onError: (error) => setFailure(errorMessage(error)),
+		onError: (error) => toast.error(errorMessage(error)),
 	})
 	const fail = (error: unknown): never => {
 		throw new Error(errorMessage(error))
@@ -74,24 +75,14 @@ export function DangerTab({ business }: { business: Business }) {
 
 	return (
 		<>
-			{done && (
-				<Alert kind="success" onClose={() => setDone("")}>
-					{done}
-				</Alert>
-			)}
-			{failure && (
-				<Alert kind="error" onClose={() => setFailure("")}>
-					{failure}
-				</Alert>
-			)}
-			<section className="card" style={{ marginBottom: 16 }}>
-				<div className="card-head">
-					<h2>Export data</h2>
-					<Button onClick={() => setDialog("export")} disabled={exportBusy}>
+			<div className="sa-panel">
+				<div className="sa-panel-head">
+					<h3>Export data</h3>
+					<button type="button" className="sa-btn primary" onClick={() => setDialog("export")} disabled={exportBusy}>
 						{exportBusy ? "Export in progress…" : "Export all data"}
-					</Button>
+					</button>
 				</div>
-				<p className="muted small">
+				<p className="sa-hint">
 					A ZIP archive with every record of this business (JSON and CSV, with ids kept so records still link up), its attachments and logo, and
 					its activity. Passwords and support codes are never included. Archives are kept for 7 days, can only be downloaded here, and every
 					download is recorded.
@@ -105,10 +96,10 @@ export function DangerTab({ business }: { business: Business }) {
 				) : (
 					<ExportsTable rows={exports.data} downloading={download.isPending ? download.variables : undefined} onDownload={(id) => download.mutate(id)} />
 				)}
-			</section>
+			</div>
 
-			<section className="card danger-zone">
-				<h2>Permanent deletion</h2>
+			<div className="sa-panel danger-zone">
+				<h3>Permanent deletion</h3>
 				{deletions.isPending ? (
 					<Loading label="Loading" />
 				) : deletions.isError ? (
@@ -122,7 +113,7 @@ export function DangerTab({ business }: { business: Business }) {
 				) : (
 					<>
 						<ol className="steps">
-							<li>Archive the business (Overview). Archiving deletes nothing and can be undone.</li>
+							<li>Archive the business (Actions menu on its page). Archiving deletes nothing and can be undone.</li>
 							<li>Export its data and keep the archive safe.</li>
 							<li>Schedule the deletion. It waits 30 days and can be cancelled at any time until it runs.</li>
 							<li>After 30 days, confirm with your password and a fresh export (made and downloaded in the last 24 hours).</li>
@@ -133,13 +124,15 @@ export function DangerTab({ business }: { business: Business }) {
 						) : !hasExport ? (
 							<Alert kind="info">Export the business's data first.</Alert>
 						) : null}
-						<Button kind="danger" disabled={business.status !== "archived" || !hasExport} onClick={() => setDialog("request")}>
-							Schedule permanent deletion
-						</Button>
+						<div className="sa-panel-actions">
+							<button type="button" className="sa-btn danger" disabled={business.status !== "archived" || !hasExport} onClick={() => setDialog("request")}>
+								Schedule permanent deletion
+							</button>
+						</div>
 					</>
 				)}
 				{(deletions.data ?? []).length > 0 && <DeletionHistory rows={deletions.data ?? []} />}
-			</section>
+			</div>
 
 			{dialog === "export" && (
 				<ConfirmWithReason
@@ -154,7 +147,7 @@ export function DangerTab({ business }: { business: Business }) {
 					onClose={() => setDialog(null)}
 					onConfirm={async (reason) => {
 						await platformApi.requestExport(business.id, reason).catch(fail)
-						setDone("The export is being prepared. It appears below when it is ready.")
+						toast.success("The export is being prepared. It appears below when it is ready.")
 						refresh()
 					}}
 				/>
@@ -167,7 +160,7 @@ export function DangerTab({ business }: { business: Business }) {
 					onClose={() => setDialog(null)}
 					onConfirm={async (reason) => {
 						await platformApi.cancelDeletion(business.id, reason).catch(fail)
-						setDone("Deletion cancelled. Nothing was deleted.")
+						toast.success("Deletion cancelled. Nothing was deleted.")
 						refresh()
 					}}
 				/>
@@ -180,10 +173,18 @@ export function DangerTab({ business }: { business: Business }) {
 					onSubmit={async (input) => {
 						if (dialog === "request") {
 							await platformApi.requestDeletion(business.id, input).catch(fail)
-							setDone("Deletion scheduled. It can be cancelled until it runs.")
+							toast.success("Deletion scheduled. It can be cancelled until it runs.")
 						} else {
 							await platformApi.confirmDeletion(business.id, input).catch(fail)
-							setDone("Deletion confirmed. The business will be deleted in the next few minutes.")
+							toast.success("Deletion confirmed. The business will be deleted in the next few minutes.")
+							if (onDeleted) {
+								// leave the page, and refresh only what outlives the business: reloading the business itself
+								// would ask for one the worker is removing (a 404)
+								onDeleted()
+								queryClient.invalidateQueries({ queryKey: ["businesses"] })
+								queryClient.invalidateQueries({ queryKey: ["audit"] })
+								return
+							}
 						}
 						refresh()
 					}}
@@ -195,39 +196,39 @@ export function DangerTab({ business }: { business: Business }) {
 
 function ExportsTable({ rows, downloading, onDownload }: { rows: BusinessExport[]; downloading?: number; onDownload: (id: number) => void }) {
 	return (
-		<div className="table-wrap">
-			<table>
+		<div className="sa-panel-table">
+			<table className="sa-table sa-table-compact">
 				<thead>
 					<tr>
 						<th>Requested</th>
-						<th>By</th>
 						<th>Status</th>
 						<th>Size</th>
 						<th>Available until</th>
 						<th>Downloaded</th>
-						<th />
+						<th aria-label="Actions" />
 					</tr>
 				</thead>
 				<tbody>
 					{rows.map((row) => (
 						<tr key={row.id}>
+							{/* who asked sits under the date: a separate column pushed the Download button out of the dialog */}
 							<td>
 								{formatDateTime(row.created_at)}
-								<div className="muted small">{row.reason}</div>
+								<div className="sa-biz-sub">by {row.requested_by_email}</div>
+								<div className="sa-biz-sub">{row.reason}</div>
 							</td>
-							<td>{row.requested_by_email}</td>
 							<td>
 								<ExportStatusPill status={row.status} />
-								{row.status === "failed" && row.error && <div className="muted small">{row.error}</div>}
+								{row.status === "failed" && row.error && <div className="sa-biz-sub">{row.error}</div>}
 							</td>
 							<td>{row.status === "completed" ? formatBytes(row.size_bytes) : "—"}</td>
 							<td>{row.status === "completed" ? formatDateTime(row.expires_at) : "—"}</td>
 							<td>{row.download_count > 0 ? `${row.download_count}× · ${formatDateTime(row.downloaded_at)}` : "Not yet"}</td>
-							<td>
+							<td className="sa-actions">
 								{row.status === "completed" && (
-									<Button kind="secondary" busy={downloading === row.id} onClick={() => onDownload(row.id)}>
+									<button type="button" className="sa-btn" disabled={downloading === row.id} aria-busy={downloading === row.id} onClick={() => onDownload(row.id)}>
 										Download
-									</Button>
+									</button>
 								)}
 							</td>
 						</tr>
@@ -256,7 +257,7 @@ function OpenDeletion({ deletion, onCancel, onConfirm }: { deletion: BusinessDel
 					The deletion did not complete: {deletion.last_error || "unknown error"}. Nothing was deleted. Try again or cancel it.
 				</Alert>
 			)}
-			<dl className="kv">
+			<dl className="sa-kv">
 				<dt>Status</dt>
 				<dd>
 					<DeletionStatusPill status={deletion.status} />
@@ -270,16 +271,16 @@ function OpenDeletion({ deletion, onCancel, onConfirm }: { deletion: BusinessDel
 				<dt>Waiting period ends</dt>
 				<dd>{formatDateTime(deletion.purge_after)}</dd>
 			</dl>
-			<div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+			<div className="sa-panel-actions">
 				{deletion.status !== "running" && (
-					<Button kind="secondary" onClick={onCancel}>
+					<button type="button" className="sa-btn" onClick={onCancel}>
 						Cancel deletion
-					</Button>
+					</button>
 				)}
 				{(deletion.status === "scheduled" || deletion.status === "failed") && (
-					<Button kind="danger" disabled={!due} onClick={onConfirm}>
+					<button type="button" className="sa-btn danger" disabled={!due} onClick={onConfirm}>
 						{deletion.status === "failed" ? "Try again" : "Confirm permanent deletion"}
-					</Button>
+					</button>
 				)}
 			</div>
 		</>
@@ -290,8 +291,8 @@ function DeletionHistory({ rows }: { rows: BusinessDeletion[] }) {
 	return (
 		<>
 			<h3 style={{ marginTop: 20 }}>History</h3>
-			<div className="table-wrap">
-				<table>
+			<div className="sa-panel-table">
+				<table className="sa-table sa-table-compact">
 					<thead>
 						<tr>
 							<th>Requested</th>
@@ -304,12 +305,12 @@ function DeletionHistory({ rows }: { rows: BusinessDeletion[] }) {
 							<tr key={row.id}>
 								<td>
 									{formatDateTime(row.requested_at)}
-									<div className="muted small">{row.requested_by_email}</div>
+									<div className="sa-biz-sub">{row.requested_by_email}</div>
 								</td>
 								<td>
 									<DeletionStatusPill status={row.status} />
 								</td>
-								<td className="small">
+								<td>
 									{row.status === "cancelled"
 										? `Cancelled ${formatDateTime(row.cancelled_at)} by ${row.cancelled_by_email}: ${row.cancel_reason}`
 										: row.reason}
@@ -355,8 +356,22 @@ export function DeletionDialog({
 		}
 	}
 	return (
-		<Modal title={mode === "request" ? "Schedule permanent deletion" : "Confirm permanent deletion"} onClose={busy ? () => {} : onClose}>
-			<div className="modal-message">
+		<Modal
+			title={`${mode === "request" ? "Schedule permanent deletion" : "Confirm permanent deletion"} — ${business.name}`}
+			onClose={busy ? () => {} : onClose}
+			foot={
+				<>
+					<span className="sa-foot-spacer" />
+					<button type="button" className="sa-btn" onClick={onClose} disabled={busy}>
+						Back
+					</button>
+					<button type="button" className="sa-btn danger" onClick={submit} disabled={busy} aria-busy={busy}>
+						{busy ? "Working…" : mode === "request" ? "Schedule deletion" : "Delete permanently"}
+					</button>
+				</>
+			}
+		>
+			<div className="sa-modal-note danger">
 				{mode === "request" ? (
 					<>
 						<strong>{business.name}</strong> will be deleted for good after a 30-day waiting period, and only after a second confirmation. It can
@@ -370,15 +385,7 @@ export function DeletionDialog({
 				)}
 			</div>
 			{mode === "request" && (
-				<TextArea
-					label="Reason"
-					required
-					rows={3}
-					maxLength={500}
-					value={input.reason}
-					onChange={(event) => setInput({ ...input, reason: event.target.value })}
-					error={touched ? problems.reason : undefined}
-				/>
+				<ReasonBox value={input.reason ?? ""} onChange={(reason) => setInput({ ...input, reason })} error={touched ? problems.reason : undefined} />
 			)}
 			<TextField
 				label={`Type the business code (${business.code})`}
@@ -398,14 +405,6 @@ export function DeletionDialog({
 				error={touched ? problems.password : undefined}
 			/>
 			{error && <Alert kind="error">{error}</Alert>}
-			<div className="modal-actions">
-				<Button kind="secondary" onClick={onClose} disabled={busy}>
-					Back
-				</Button>
-				<Button kind="danger" onClick={submit} busy={busy}>
-					{mode === "request" ? "Schedule deletion" : "Delete permanently"}
-				</Button>
-			</div>
 		</Modal>
 	)
 }

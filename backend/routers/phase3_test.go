@@ -160,7 +160,7 @@ func TestModulesAreEnforced(t *testing.T) {
 		t.Errorf("provisioned modules: %v", on)
 	}
 	if res := call(t, "POST", platform+"/businesses", token, map[string]interface{}{"name": "Bad Mods", "code": unique("badmods"), "currency": "AED", "timezone": "Asia/Dubai",
-		"admin": map[string]string{"name": "X", "email": unique("x"), "phone": "0501112222"}, "modules": []string{"dashboard", "invoices"}}); res.Status != http.StatusBadRequest {
+		"staff": map[string]string{"name": "X", "email": unique("x"), "phone": "0501112222"}, "modules": []string{"dashboard", "invoices"}}); res.Status != http.StatusBadRequest {
 		t.Errorf("provision with a missing dependency: %d, want 400", res.Status)
 	}
 	catalog := call(t, "GET", platform+"/modules", token, nil)
@@ -179,8 +179,9 @@ func categoryOf(t *testing.T, businessID uint) uint {
 	return id
 }
 
-// TestStaffRefusedAdminOnlyPermissions checks every one of the 11 admin-only permissions against real records.
-func TestStaffRefusedAdminOnlyPermissions(t *testing.T) {
+// TestStaffMayDoEverything checks, against real records, that a staff member added in the app may use every one of the
+// 11 permissions that only the former business "admin" role had: Staff is the only business role and holds them all.
+func TestStaffMayDoEverything(t *testing.T) {
 	token := platformLogin(t)
 	businessID, adminID, email, password := provision(t, token, nil)
 	_, adminToken := appLogin(t, email, password)
@@ -206,52 +207,45 @@ func TestStaffRefusedAdminOnlyPermissions(t *testing.T) {
 	payment := strconv.Itoa(int(data(call(t, "GET", admin+"/invoice/"+invoice, adminToken, nil))["payments"].([]interface{})[0].(map[string]interface{})["id"].(float64)))
 	category := categoryOf(t, businessID)
 	expense := must("expense", call(t, "POST", staff+"/expense", staffToken, map[string]interface{}{"expense_date": dubaiToday(), "amount": "5.00", "category_id": category, "mode": "Cash", "description": "Staff fuel"}))
-	before := snapshot(t, businessID)
+	// the business's first staff member records an expense too: every staff member sees both (expense.view_all)
+	must("first staff expense", call(t, "POST", admin+"/expense", adminToken, map[string]interface{}{"expense_date": dubaiToday(), "amount": "6.00", "category_id": category, "mode": "Cash", "description": "Owner fuel"}))
+	list := call(t, "GET", staff+"/expense", staffToken, nil).Body["message"].(map[string]interface{})["data"].([]interface{})
+	if len(list) != 2 {
+		t.Errorf("staff expense list: %d rows, want every expense of the business (2)", len(list))
+	}
 
-	refused := []struct{ perm, method, path string }{
+	allowed := []struct{ perm, method, path string }{
 		{auth.PermDashboardFinance, "GET", "/expense/summary"},
-		{auth.PermCustomerDelete, "DELETE", "/customer/" + customer + "/delete"},
+		{auth.PermStaffManage, "GET", "/staff"},
+		{auth.PermSettingsManage, "GET", "/setting"},
+		{auth.PermBankManage, "POST", "/bank"},
+		{auth.PermExpenseCategoryManage, "POST", "/expense-category"},
+		{auth.PermPaymentDelete, "DELETE", "/payment/" + payment + "/delete"},
 		{auth.PermInvoiceManage, "PATCH", "/invoice/" + invoice + "/cancel"},
 		{auth.PermInvoiceDelete, "DELETE", "/invoice/" + invoice + "/delete"},
-		{auth.PermPaymentDelete, "DELETE", "/payment/" + payment + "/delete"},
-		{auth.PermBankManage, "POST", "/bank"},
+		{auth.PermCustomerDelete, "DELETE", "/customer/" + customer + "/delete"},
 		{auth.PermBankManage, "DELETE", "/bank/" + bank + "/delete"},
 		{auth.PermExpenseDelete, "DELETE", "/expense/" + expense + "/delete"},
-		{auth.PermExpenseCategoryManage, "POST", "/expense-category"},
-		{auth.PermStaffManage, "GET", "/staff"},
-		{auth.PermStaffManage, "PATCH", "/staff/" + strconv.Itoa(int(staffID)) + "/reset-password"},
-		{auth.PermSettingsManage, "PATCH", "/setting/update"},
+		{auth.PermExpenseViewAll, "GET", "/expense"},
 	}
 	seen := map[string]bool{}
-	for _, r := range refused {
+	for _, r := range allowed {
 		seen[r.perm] = true
-		if res := call(t, r.method, staff+r.path, staffToken, map[string]interface{}{"name": "X", "bank_name": "X", "company_name": "X"}); res.Status != http.StatusForbidden {
-			t.Errorf("staff %s %s (%s): %d, want 403", r.method, r.path, r.perm, res.Status)
+		res := call(t, r.method, staff+r.path, staffToken, map[string]interface{}{"name": unique("Staff made"), "bank_name": "X"})
+		if res.Status == http.StatusForbidden || res.Status >= 500 {
+			t.Errorf("staff %s %s (%s): %d %v, want allowed", r.method, r.path, r.perm, res.Status, res.Body)
 		}
 	}
-	// the refused requests changed nothing
-	if after := snapshot(t, businessID); after != before {
-		t.Errorf("a refused staff request changed data:\nbefore %s\nafter  %s", before, after)
-	}
-	// expense.view_all: staff list holds only their own rows
-	must("admin expense", call(t, "POST", admin+"/expense", adminToken, map[string]interface{}{"expense_date": dubaiToday(), "amount": "6.00", "category_id": category, "mode": "Cash", "description": "Admin fuel"}))
-	seen[auth.PermExpenseViewAll] = true
-	list := call(t, "GET", staff+"/expense", staffToken, nil).Body["message"].(map[string]interface{})["data"].([]interface{})
-	if len(list) != 1 {
-		t.Errorf("staff expense list: %d rows, want only their own 1", len(list))
-	}
 	if len(seen) != 11 {
-		t.Errorf("checked %d admin-only permissions, want 11", len(seen))
+		t.Errorf("checked %d formerly admin-only permissions, want 11", len(seen))
 	}
-	if countRows(t, "customers", businessID) != 1 || countRows(t, "invoices", businessID) != 1 || countRows(t, "payments", businessID) != 1 || countRows(t, "banks", businessID) != 1 {
-		t.Error("a refused staff request changed data")
+	// the staff member's session carries every permission (the business's modules allowing)
+	session := data(call(t, "GET", staff+"/session", staffToken, nil))
+	if session["role"] != auth.RoleStaff {
+		t.Errorf("staff session role: %v", session["role"])
 	}
-	// and the admin may do every one of them
-	if res := call(t, "GET", admin+"/expense/summary", adminToken, nil); res.Status != 200 {
-		t.Errorf("admin summary: %d", res.Status)
-	}
-	if res := call(t, "PATCH", admin+"/invoice/"+invoice+"/cancel", adminToken, map[string]string{}); res.Status != 200 {
-		t.Errorf("admin cancel: %d %v", res.Status, res.Body)
+	if perms := strings_(session["permissions"]); !contains(perms, auth.PermStaffManage) || !contains(perms, auth.PermSettingsManage) || !contains(perms, auth.PermInvoiceDelete) {
+		t.Errorf("staff session permissions: %v", perms)
 	}
 }
 

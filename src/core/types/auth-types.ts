@@ -44,7 +44,7 @@ export interface SupportInfo {
 	expires_at: string
 }
 
-/** A support session as the Business Admin sees it under Settings → Support access. */
+/** A support session as the business's staff see it under Settings → Support access. */
 export interface SupportSessionRecord {
 	id: number
 	admin_name: string

@@ -9,18 +9,18 @@ SELECT check_name, ok, detail FROM (
 		(SELECT coalesce(string_agg(b.id::text, ','), '') FROM businesses b WHERE (SELECT count(*) FROM settings s WHERE s.business_id = b.id) <> 1)
 	UNION ALL
 	SELECT 3, 'every account that can sign in has a membership',
-		NOT EXISTS (SELECT 1 FROM users u WHERE u.role IN ('admin', 'mechanic') AND NOT EXISTS (SELECT 1 FROM business_memberships m WHERE m.user_id = u.id)),
-		(SELECT coalesce(string_agg(u.id::text, ','), '') FROM users u WHERE u.role IN ('admin', 'mechanic') AND NOT EXISTS (SELECT 1 FROM business_memberships m WHERE m.user_id = u.id))
+		NOT EXISTS (SELECT 1 FROM users u WHERE u.role = 'mechanic' AND NOT EXISTS (SELECT 1 FROM business_memberships m WHERE m.user_id = u.id)),
+		(SELECT coalesce(string_agg(u.id::text, ','), '') FROM users u WHERE u.role = 'mechanic' AND NOT EXISTS (SELECT 1 FROM business_memberships m WHERE m.user_id = u.id))
 	UNION ALL
 	SELECT 4, 'membership role and status match users (compatibility period)',
 		NOT EXISTS (SELECT 1 FROM users u JOIN business_memberships m ON m.user_id = u.id WHERE m.role <> u.role OR m.is_active IS DISTINCT FROM u.is_active),
 		(SELECT coalesce(string_agg(u.id::text, ','), '') FROM users u JOIN business_memberships m ON m.user_id = u.id WHERE m.role <> u.role OR m.is_active IS DISTINCT FROM u.is_active)
 	UNION ALL
-	SELECT 5, 'every active business has an active admin',
+	SELECT 5, 'every active business has an active staff member',
 		NOT EXISTS (SELECT 1 FROM businesses b WHERE b.status = 'active' AND NOT EXISTS (
-			SELECT 1 FROM business_memberships m JOIN users u ON u.id = m.user_id WHERE m.business_id = b.id AND m.role = 'admin' AND m.is_active AND u.is_active)),
+			SELECT 1 FROM business_memberships m JOIN users u ON u.id = m.user_id WHERE m.business_id = b.id AND m.is_active AND u.is_active)),
 		(SELECT coalesce(string_agg(b.id::text, ','), '') FROM businesses b WHERE b.status = 'active' AND NOT EXISTS (
-			SELECT 1 FROM business_memberships m JOIN users u ON u.id = m.user_id WHERE m.business_id = b.id AND m.role = 'admin' AND m.is_active AND u.is_active))
+			SELECT 1 FROM business_memberships m JOIN users u ON u.id = m.user_id WHERE m.business_id = b.id AND m.is_active AND u.is_active))
 	UNION ALL
 	SELECT 6, 'vehicles belong to a customer of the same business',
 		NOT EXISTS (SELECT 1 FROM vehicles v JOIN customers c ON c.id = v.customer_id WHERE c.business_id <> v.business_id), ''

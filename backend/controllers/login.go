@@ -86,7 +86,7 @@ func sessionUser(user models.User, business models.Business, on map[string]bool)
 		Subscription: auth.Subscription(business.ID)}
 }
 
-// Login signs in an active admin or staff account.
+// Login signs in an active staff account.
 func Login(c echo.Context) error {
 	var input LoginInput
 	var user models.User
@@ -134,7 +134,7 @@ func GetSession(c echo.Context) error {
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": row})
 }
 
-// ChangePassword changes the signed-in user's own password (admin or staff).
+// ChangePassword changes the signed-in staff member's own password.
 // Other sessions are signed out; this device gets a fresh token in the response so it stays signed in.
 func ChangePassword(c echo.Context) error {
 	var input PasswordInput

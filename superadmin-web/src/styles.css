@@ -12,18 +12,19 @@ body {
 	font-family: "SaInter", Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
-/* The page content: the kit resets elements to a plain base, so headings and text are sized here. */
-.sa-content h2 {
+/* The page content: the kit resets elements to a plain base, so loose headings and text are sized here. Zero
+   specificity (:where), so the kit's own rules (.sa-panel h3: 15px, 12px below) always win, as in POS. */
+:where(.sa-content) h2 {
 	font-size: 15px;
 	font-weight: 600;
 	margin: 0 0 12px;
 }
-.sa-content h3 {
+:where(.sa-content) h3 {
 	font-size: 14px;
 	font-weight: 600;
 	margin: 0 0 10px;
 }
-.sa-content p + p {
+:where(.sa-content) p + p {
 	margin-top: 8px;
 }
 .sa-content a:not(.sa-btn) {
@@ -116,15 +117,11 @@ body {
 	align-items: center;
 }
 
-/* Buttons: the kit's .sa-btn; a small spinner while a request runs. */
-.sa-btn {
+/* Buttons: the kit's .sa-btn as is; only one showing a small spinner while a request runs lays it out in a row. */
+.sa-btn:has(.sa-btn-spin) {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-}
-.sa-btn.small {
-	padding: 4px 10px;
-	font-size: 12.5px;
 }
 .sa-btn-spin {
 	width: 12px;
@@ -144,10 +141,6 @@ body {
 /* Fields: the kit's .sa-field; required mark and row layout. */
 .sa-field .required {
 	color: var(--sa-red);
-}
-.sa-field .sa-error {
-	margin: 0;
-	font-size: 12px;
 }
 .form-row {
 	display: grid;
@@ -310,11 +303,7 @@ tbody tr.clickable:hover td {
 	display: inline-block;
 }
 
-/* Dialogs: the kit's .sa-modal; the buttons sit in the pinned footer row. */
-.sa-modal .sa-modal-body {
-	font-size: 13.5px;
-	color: var(--sa-ink);
-}
+/* Dialogs: the kit's .sa-modal as is (its type size comes from the kit, as in POS). */
 .modal-message {
 	color: var(--sa-muted);
 	margin-bottom: 14px;
@@ -512,25 +501,6 @@ ol.steps li {
 	margin-bottom: 0;
 }
 
-/* The create-business wizard: one panel with the kit's step rail, the step's fields and Back / Continue. */
-.sa-wizard-panel {
-	max-width: 860px;
-}
-.sa-wizard-panel .sa-steps {
-	margin: 14px 0 0;
-	padding: 0;
-	list-style: none;
-}
-.sa-wizard-body {
-	margin-top: 20px;
-}
-.sa-wizard-foot {
-	justify-content: space-between;
-	margin-top: 18px;
-	padding-top: 14px;
-	border-top: 1px solid var(--sa-line);
-}
-
 /* A message above the sign-in form (for example "your session ended"). */
 .sa-login-notice {
 	margin: 0 0 14px;
@@ -563,18 +533,7 @@ ol.steps li {
 	font-size: 12.5px;
 }
 
-/* The wizard's step rail sits in a wide panel, not the kit's narrow modal: the steps keep their whole labels and the
-   connectors take the spare width. */
-.sa-wizard-panel .sa-step {
-	overflow: visible;
-}
-.sa-wizard-panel .sa-step + .sa-step {
-	flex: 1 1 auto;
-}
-.sa-wizard-panel .sa-step-label {
-	flex-shrink: 0;
-	overflow: visible;
-}
+/* The wizard's step rail is the kit's own, unchanged, as in POS. */
 
 /* A stat row placed straight in the page (Overview) is spaced from what follows, like the kit's summary cards. */
 .sa-content > .sa-detail-stats {
@@ -596,4 +555,230 @@ ol.steps li {
 .card h3:not(:first-child),
 .sa-panel h3:not(:first-child) {
 	margin-top: 18px;
+}
+
+/* A business page's editor shown in a dialog ("Change" on the overview): the dialog is the frame, so the editor's own
+   card border, padding and repeated heading go. */
+.sa-modal-embed > .card,
+.sa-modal-embed > form.card {
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+	margin: 0 0 16px;
+	max-width: none !important;
+	background: transparent;
+}
+.sa-modal-embed > .card > h2:first-child,
+.sa-modal-embed > form.card > h2:first-child {
+	display: none;
+}
+.sa-modal-embed > .card.danger-zone {
+	border: 1px solid var(--sa-red);
+	padding: 16px;
+	border-radius: 12px;
+}
+.sa-modal-embed > .card.danger-zone > h2:first-child {
+	display: block;
+}
+/* The same editors drawn as the kit's panels (sa-panel with an h3 heading): framed by the dialog in the same way. */
+.sa-modal-embed > .sa-panel {
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+	margin: 0 0 16px;
+	max-width: none !important;
+	background: transparent;
+}
+.sa-modal-embed > .sa-panel > h3:first-child {
+	display: none;
+}
+.sa-modal-embed > .sa-panel.danger-zone {
+	border: 1px solid var(--sa-red);
+	padding: 16px;
+	border-radius: 12px;
+}
+.sa-modal-embed > .sa-panel.danger-zone > h3:first-child {
+	display: block;
+}
+.sa-panel.danger-zone {
+	border-color: var(--sa-red);
+}
+.sa-panel.danger-zone h3 {
+	color: var(--sa-red);
+}
+/* Toasts: the outcome of an action, as the POS console shows them (sonner, top centre, rich colours). */
+.sa-toaster {
+	position: fixed;
+	top: 16px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: min(356px, calc(100vw - 32px));
+	pointer-events: none;
+}
+.sa-toast {
+	pointer-events: auto;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 14px 16px;
+	border-radius: 8px;
+	border: 1px solid var(--sa-line);
+	background: var(--sa-card);
+	color: var(--sa-ink);
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+	font-size: 13px;
+	line-height: 1.4;
+	animation: sa-toast-in 0.2s ease-out;
+}
+.sa-toast.success {
+	background: #ecfdf3;
+	border-color: #bffcd9;
+	color: #008a2e;
+}
+.sa-toast.error {
+	background: #fff0f0;
+	border-color: #ffe0e1;
+	color: #e60000;
+}
+.sa-toast-icon {
+	flex-shrink: 0;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 11px;
+	font-weight: 700;
+	color: #fff;
+	background: var(--sa-muted);
+}
+.sa-toast.success .sa-toast-icon {
+	background: #008a2e;
+}
+.sa-toast.error .sa-toast-icon {
+	background: #e60000;
+}
+.sa-toast-text {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sa-toast-close {
+	flex-shrink: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	opacity: 0.6;
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+	padding: 0 2px;
+}
+.sa-toast-close:hover {
+	opacity: 1;
+}
+@keyframes sa-toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(-6px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.sa-toast {
+		animation: none;
+	}
+}
+/* A table straight inside a panel scrolls sideways on a narrow screen instead of pushing the page wider. */
+.sa-panel-table {
+	overflow-x: auto;
+}
+/* Buttons in a row under a panel's text (Cancel deletion · Confirm). */
+.sa-panel-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+/* The review step of the wizard: the kit's review rows. */
+.sa-review {
+	margin: 0;
+}
+
+/* The CloudHouse Transport logo (cloud and truck) is wider than the kit's square mark. */
+.sa-side-brand img.transport-logo {
+	width: 58px;
+	height: 34px;
+}
+.sa-login-head img.transport-logo {
+	width: 96px;
+	height: 46px;
+}
+
+/* Alignment fixes (Transport-only; the kit stays byte-identical to POS). */
+
+/* The wizard's step rail: the kit lets each step shrink but never grow, so the five steps lose a pixel or two each and
+   every label is cut ("Brandi…") while the rail still has room. Letting the steps after the first grow hands the spare
+   width to their connectors, as the kit's own comment intends; on a narrow modal they still shrink as before. */
+.sa-steps .sa-step + .sa-step {
+	flex: 1 1 auto;
+}
+
+/* Invoice & tax spans the full width under the two half-width panels: its labels start the value column at the same
+   place as theirs (38% of a half panel's rows; 16px grid gap and 2 x 19px panel padding and border). */
+@media (min-width: 940px) {
+	.sa-kv.sa-kv-full {
+		grid-template-columns: minmax(120px, calc((100% - 54px) * 0.19)) 1fr;
+	}
+}
+
+/* Tablet and phone: the shell becomes one column with a min-height of the screen, and the grid shared the spare
+   height between its two rows, so on a short page the sidebar's nav row stretched to several times its height. The
+   content row takes the spare height instead. */
+@media (max-width: 900px) {
+	.sa-shell {
+		grid-template-rows: auto 1fr;
+	}
+}
+
+/* Phone: the kit's card rows put POS's full-width URL cell on the second line, which pushes plan, status and renewal
+   onto a line of their own. Transport has no URL column, so without this the name cell shrank to nothing and the
+   business name stacked one letter per line. The empty item breaks the line in the same place; demo actions go last. */
+@media (max-width: 860px) {
+	.sa-table-biz tbody tr::before {
+		content: "";
+		order: 3;
+		flex: 1 1 100%;
+		height: 0;
+		margin-bottom: -6px;
+	}
+	.sa-table-biz tbody tr:has(> .sa-empty)::before {
+		display: none;
+	}
+	.sa-table-biz .sa-actions {
+		order: 6;
+		flex: 1 1 100%;
+	}
+}
+
+/* Phone: the top bar's right side (bell, theme, account email, Sign out) has no way to shrink, so an account email
+   longer than about 19 characters pushed Sign out past the screen edge and the page scrolled sideways. The email gives
+   way instead and ends in an ellipsis; the full address is shown on My account. */
+@media (max-width: 720px) {
+	.sa-topbar-right {
+		min-width: 0;
+		max-width: 100%;
+	}
+	.sa-topbar-user {
+		min-width: 0;
+	}
+	.sa-topbar-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }

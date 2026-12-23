@@ -42,6 +42,8 @@ func BusinessAccessError(business models.Business) string {
 	switch {
 	case business.DeletionRequestedAt != nil:
 		return "This business account is scheduled for deletion. Please contact CloudHouse support."
+	case business.Status == models.BusinessActive && DemoExpired(business, time.Now()):
+		return "This demo account has ended. Please contact CloudHouse to continue."
 	case business.Status == models.BusinessActive:
 		return ""
 	case business.Status == models.BusinessSuspended:
@@ -124,4 +126,9 @@ func EnabledModules(c echo.Context) map[string]bool {
 // ModuleOn reports whether the signed-in user's business has the module on.
 func ModuleOn(c echo.Context, key string) bool {
 	return EnabledModules(c)[key]
+}
+
+// DemoExpired says whether a demo business's end date has passed. A production business never expires.
+func DemoExpired(business models.Business, now time.Time) bool {
+	return business.AccessMode == models.AccessDemo && business.DemoExpiresAt != nil && !now.Before(*business.DemoExpiresAt)
 }

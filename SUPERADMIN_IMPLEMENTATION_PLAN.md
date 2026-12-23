@@ -32,7 +32,7 @@
 | Topic | Decision |
 |---|---|
 | Super Admin console | A separate web console, `superadmin-web/` (React + Vite + TypeScript), kept in this repository. |
-| Roles | Fixed roles: **Super Admin** (platform), **Business Admin** (existing `admin`), **Staff** (existing `mechanic`). There is no role editor, but the boundary between Business Admin and Staff is tightened (§8.3). |
+| Roles | Fixed roles: **Super Admin** (platform), **Business Admin** (existing `admin`), **Staff** (existing `mechanic`). There is no role editor, but the boundary between Business Admin and Staff is tightened (§8.3). **Superseded 2026-12-23:** the business-level admin role was removed; Staff is the only business role and has every permission (migration 0035, `SUPERADMIN_PARITY_AUDIT.md` #71–73). |
 | Essential scope | Multi-business tenancy, platform auth, business lifecycle, customisation (including a logo on invoices), per-business currency and timezone, module management, role boundaries, data isolation, platform audit log, login-as, export and permanent deletion. |
 | Optional scope | SaaS subscription and billing, delivered as a **separate pack** behind `SAAS_BILLING_ENABLED` (Phase 6). The core works fully without it. |
 | Tenancy model | One shared database and schema with a `business_id` column. Scoping is done in the application, backed by database constraints. |

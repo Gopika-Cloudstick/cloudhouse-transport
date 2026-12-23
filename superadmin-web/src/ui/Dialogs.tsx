@@ -1,9 +1,24 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Button, TextArea } from "./Form"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { autoGrow } from "../kit/common/autoGrow"
 import { Alert } from "./Feedback"
 
-/** A console dialog in the kit's markup: pinned title, scrolling body (its .modal-actions row stays pinned below). */
-export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+/** A console dialog in the kit's markup: pinned title, scrolling body, and the foot (Cancel · action) pinned below. */
+export function Modal({
+	title,
+	children,
+	onClose,
+	wide,
+	foot,
+	className,
+}: {
+	title: string
+	children: ReactNode
+	onClose: () => void
+	wide?: boolean
+	foot?: ReactNode
+	/** an extra kit class on the dialog, for example sa-loginas */
+	className?: string
+}) {
 	const ref = useRef<HTMLDivElement>(null)
 	// the latest onClose, so a parent re-rendering (polling) neither re-binds the key nor moves the focus
 	const close = useRef(onClose)
@@ -16,18 +31,44 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
 	}, [])
 	return (
 		<div className="sa-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close.current()}>
-			<div className={`sa-modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={ref}>
+			<div className={`sa-modal${wide ? " wide" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={ref}>
 				<div className="sa-modal-head">
 					<h2 id="modal-title">{title}</h2>
 				</div>
 				<div className="sa-modal-body">{children}</div>
+				{foot && <div className="sa-modal-foot">{foot}</div>}
 			</div>
 		</div>
 	)
 }
 
+/** The kit's reason box (kit/components/ReasonField: same label, hint and order), with its label tied to the box. */
+export function ReasonBox({ value, onChange, onBlur, error }: { value: string; onChange: (value: string) => void; onBlur?: () => void; error?: string | undefined }) {
+	const id = useId()
+	return (
+		<div className={error ? "sa-field has-err" : "sa-field"}>
+			<label htmlFor={id}>Reason (required — recorded in the audit log)</label>
+			<textarea
+				id={id}
+				value={value}
+				rows={2}
+				maxLength={500}
+				aria-invalid={!!error}
+				onChange={(event) => {
+					onChange(event.target.value)
+					autoGrow(event.target)
+				}}
+				onBlur={onBlur}
+			/>
+			{error && <span className="sa-error">{error}</span>}
+			<span className="sa-hint">Suspending, archiving or removing access always records why.</span>
+		</div>
+	)
+}
+
 /**
- * Asks for a reason before a change that affects a business's users. The reason is stored in the activity log.
+ * Asks for a reason before a change that affects a business's users, as the POS console's ReasonModal: a note, the
+ * reason box and a Cancel / action footer. The reason is stored in the activity log.
  */
 export function ConfirmWithReason({
 	title,
@@ -66,28 +107,76 @@ export function ConfirmWithReason({
 		}
 	}
 	return (
-		<Modal title={title} onClose={busy ? () => {} : onClose}>
-			<div className="modal-message">{message}</div>
-			<TextArea
-				label="Reason"
-				required
-				value={reason}
-				rows={3}
-				maxLength={500}
-				placeholder="This is saved in the activity log"
-				onChange={(event) => setReason(event.target.value)}
-				onBlur={() => setTouched(true)}
-				error={touched && invalid ? `Please give a reason (at least ${minLength} characters)` : undefined}
-			/>
+		<Modal
+			title={title}
+			onClose={busy ? () => {} : onClose}
+			foot={
+				<>
+					<span className="sa-foot-spacer" />
+					<button type="button" className="sa-btn" onClick={onClose} disabled={busy}>
+						Cancel
+					</button>
+					<button type="button" className={`sa-btn ${danger ? "danger" : "primary"}`} onClick={submit} disabled={busy} aria-busy={busy}>
+						{busy ? "Working…" : confirmLabel}
+					</button>
+				</>
+			}
+		>
+			<div className={`sa-modal-note${danger ? " danger" : ""}`}>{message}</div>
+			<ReasonBox value={reason} onChange={setReason} onBlur={() => setTouched(true)} error={touched && invalid ? `Please give a reason (at least ${minLength} characters)` : undefined} />
 			{error && <Alert kind="error">{error}</Alert>}
-			<div className="modal-actions">
-				<Button kind="secondary" onClick={onClose} disabled={busy}>
-					Cancel
-				</Button>
-				<Button kind={danger ? "danger" : "primary"} onClick={submit} busy={busy}>
-					{confirmLabel}
-				</Button>
-			</div>
+		</Modal>
+	)
+}
+
+/** A plain confirmation (no reason is recorded), drawn like the POS console's dialogs: a note, then Cancel and the
+ * action in the footer. Never the browser's own confirm(). */
+export function ConfirmDialog({
+	title,
+	message,
+	confirmLabel,
+	danger,
+	onConfirm,
+	onClose,
+}: {
+	title: string
+	message: ReactNode
+	confirmLabel: string
+	danger?: boolean
+	onConfirm: () => Promise<unknown>
+	onClose: () => void
+}) {
+	const [busy, setBusy] = useState(false)
+	const [error, setError] = useState("")
+	const submit = async () => {
+		setBusy(true)
+		setError("")
+		try {
+			await onConfirm()
+			onClose()
+		} catch (err) {
+			setError(err instanceof Error ? err.message : String(err))
+			setBusy(false)
+		}
+	}
+	return (
+		<Modal
+			title={title}
+			onClose={busy ? () => {} : onClose}
+			foot={
+				<>
+					<span className="sa-foot-spacer" />
+					<button type="button" className="sa-btn" onClick={onClose} disabled={busy}>
+						Cancel
+					</button>
+					<button type="button" className={`sa-btn ${danger ? "danger" : "primary"}`} onClick={submit} disabled={busy} aria-busy={busy}>
+						{busy ? "Working…" : confirmLabel}
+					</button>
+				</>
+			}
+		>
+			<div className={`sa-modal-note${danger ? " danger" : ""}`}>{message}</div>
+			{error && <Alert kind="error">{error}</Alert>}
 		</Modal>
 	)
 }
@@ -114,7 +203,7 @@ export function OneTimePassword({ email, password }: { email: string; password: 
 				<dt>Password</dt>
 				<dd>
 					<code data-testid="one-time-password">{password}</code>
-					<button type="button" className="sa-btn small" onClick={copy}>
+					<button type="button" className="sa-btn" onClick={copy}>
 						{copied ? "Copied" : "Copy"}
 					</button>
 				</dd>

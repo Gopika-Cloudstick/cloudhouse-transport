@@ -76,7 +76,7 @@ func TestLoginAsRequestRules(t *testing.T) {
 		body   map[string]interface{}
 		status int
 	}{
-		{"no reason", map[string]interface{}{}, http.StatusBadRequest},
+		{"write without any reason", map[string]interface{}{"mode": "write", "write_reason": "Fix a typo in a customer name", "password": platformPassword}, http.StatusBadRequest},
 		{"short reason", map[string]interface{}{"reason": "too short"}, http.StatusBadRequest},
 		{"unknown mode", map[string]interface{}{"reason": readReason, "mode": "admin"}, http.StatusBadRequest},
 		{"write without its reason", map[string]interface{}{"reason": readReason, "mode": "write", "password": platformPassword}, http.StatusBadRequest},
@@ -120,8 +120,8 @@ func TestLoginAsRequestRules(t *testing.T) {
 	if actions := supportActions(t, id); count(actions, auth.AuditSupportRequest) != 1 {
 		t.Errorf("request not audited: %v", actions)
 	}
-	// a new code replaces the earlier unused one
-	again := loginAs(t, token, businessA, map[string]interface{}{"reason": readReason})
+	// a new code replaces the earlier unused one; a read-only code needs no reason (one click in the console, as in POS)
+	again := loginAs(t, token, businessA, map[string]interface{}{})
 	if sessionRow(t, id).EndedBy != auth.EndedByReplaced {
 		t.Error("an unused earlier code was not replaced")
 	}
@@ -227,7 +227,7 @@ func TestSupportSessionAccess(t *testing.T) {
 	}
 	// forged tokens: a normal token naming a session, and a support token without one
 	forge := func(aud []string, imp uint) string {
-		claims := auth.CustomClaims{UserID: int(adminA), Role: "admin", Impersonation: imp,
+		claims := auth.CustomClaims{UserID: int(adminA), Role: auth.RoleStaff, Impersonation: imp,
 			RegisteredClaims: jwt.RegisteredClaims{Audience: aud, ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}}
 		signed, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(strings.Repeat("t", 40)))
 		return signed
@@ -265,8 +265,9 @@ func TestSupportSessionAccess(t *testing.T) {
 		}
 	}
 	staffID, staffToken := staffIn(t, a, adminAToken)
-	if res := call(t, "GET", appPath(staffID)+"/support-sessions", staffToken, nil); res.Status != http.StatusForbidden {
-		t.Errorf("staff history: %d, want 403", res.Status)
+	// every staff member of the business sees its support history
+	if res := call(t, "GET", appPath(staffID)+"/support-sessions", staffToken, nil); res.Status != 200 {
+		t.Errorf("staff history: %d, want 200", res.Status)
 	}
 
 	// the member ends the session from the app: the token stops working at once
@@ -346,8 +347,12 @@ func TestSupportSessionWriteModeAndEnding(t *testing.T) {
 	if res := call(t, "GET", appPath(staffID)+"/session", support, nil); res.Status != 200 {
 		t.Fatalf("support as staff: %d", res.Status)
 	}
-	if res := call(t, "GET", appPath(staffID)+"/staff", support, nil); res.Status != http.StatusForbidden {
-		t.Errorf("support as staff keeps staff permissions: %d, want 403", res.Status)
+	// support acts with the member's own permissions (Staff: everything), read-only here: a change is refused
+	if res := call(t, "GET", appPath(staffID)+"/staff", support, nil); res.Status != 200 {
+		t.Errorf("support as staff reading the staff list: %d, want 200", res.Status)
+	}
+	if res := call(t, "POST", appPath(staffID)+"/bank", support, map[string]string{"name": unique("Read-only bank")}); res.Status != http.StatusForbidden {
+		t.Errorf("a read-only support session making a change: %d, want 403", res.Status)
 	}
 	call(t, "PATCH", fmt.Sprintf("%s/businesses/%d/users/%d/status", platform, businessA, staffID), token, map[string]interface{}{"is_active": false, "reason": "Left the company"})
 	if res := call(t, "GET", appPath(staffID)+"/session", support, nil); res.Status != http.StatusUnauthorized {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { passwordProblem, slugify } from "../pages/validation"
-import { validateStep } from "../pages/CreateBusinessPage"
+import { validateStep } from "../pages/business/BusinessWizard"
 import { nextModuleSelection } from "../pages/ModulePicker"
 import { logoProblem } from "../pages/business/BrandingTab"
 import { readSession, writeSession } from "../auth/storage"
@@ -22,7 +22,7 @@ const base: ProvisionInput = {
 	tax_id_label: "TRN",
 	invoice_prefix: "INV",
 	modules: [],
-	admin: { name: "Owner", email: "owner@example.com", phone: "" },
+	staff: { name: "Owner", email: "owner@example.com", phone: "" },
 }
 
 describe("wizard rules", () => {
@@ -31,16 +31,21 @@ describe("wizard rules", () => {
 		expect(slugify("  --A--  ")).toBe("a")
 	})
 	it("accepts a complete first step and an empty optional contact", () => {
-		expect(validateStep(0, base)).toEqual({})
-		expect(validateStep(1, base)).toEqual({})
-		expect(validateStep(3, base)).toEqual({})
+		expect(validateStep("profile", base)).toEqual({})
+		expect(validateStep("contact", base)).toEqual({})
+		expect(validateStep("staff", base)).toEqual({})
 	})
 	it("reports each problem on its field", () => {
 		const bad = { ...base, name: " ", code: "Bad Code", country: "UAE", invoice_prefix: "inv-1", tax_label: "" }
-		expect(Object.keys(validateStep(0, bad)).sort()).toEqual(["code", "country", "invoice_prefix", "name", "tax_label"])
-		expect(validateStep(1, { ...base, contact_email: "nope" })).toHaveProperty("contact_email")
-		const admin = validateStep(3, { ...base, admin: { name: "", email: "x@", phone: "123" } })
-		expect(Object.keys(admin).sort()).toEqual(["admin_email", "admin_name", "admin_phone"])
+		expect(Object.keys(validateStep("profile", bad)).sort()).toEqual(["code", "country", "invoice_prefix", "name", "tax_label"])
+		expect(validateStep("contact", { ...base, contact_email: "nope" })).toHaveProperty("contact_email")
+		const staff = validateStep("staff", { ...base, staff: { name: "", email: "x@", phone: "123" } })
+		expect(Object.keys(staff).sort()).toEqual(["staff_email", "staff_name", "staff_phone"])
+	})
+	it("edits without the fields that cannot change or live in Invoice settings", () => {
+		const bad = { ...base, code: "Bad Code", invoice_prefix: "inv-1", tax_label: "" }
+		expect(validateStep("profile", bad, false)).toEqual({})
+		expect(validateStep("profile", { ...bad, name: "" }, false)).toHaveProperty("name")
 	})
 	it("asks for a strong console password", () => {
 		expect(passwordProblem("short1", "a@b.co")).toMatch(/12/)

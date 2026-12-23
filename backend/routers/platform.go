@@ -13,12 +13,15 @@ const PlatformPath = "/api/v1/platform"
 
 func PlatformRoutes(e *echo.Echo) {
 	e.POST(PlatformPath+"/login", controllers.PlatformLogin, auth.PlatformLoginRateLimit())
+	// public, as in POS: the Transport app checks the DevTools PIN before its Developer tools open
+	e.POST("/api/v1/devtools/verify-pin", controllers.VerifyDevtoolsPin, controllers.DevtoolsPinRateLimit())
 
 	g := e.Group(PlatformPath, auth.PlatformAuth)
 	g.GET("/session", controllers.PlatformSession)
 	g.PATCH("/password", controllers.PlatformChangePassword)
 	g.GET("/dashboard", controllers.PlatformDashboard)
 	g.GET("/audit-log", controllers.ListAudit)
+	g.GET("/audit-log/actions", controllers.ListAuditActions)
 
 	g.GET("/businesses", controllers.ListBusinesses)
 	g.POST("/businesses", controllers.CreateBusiness)
@@ -28,11 +31,17 @@ func PlatformRoutes(e *echo.Echo) {
 	g.POST("/businesses/:id/reactivate", controllers.ReactivateBusiness)
 	g.POST("/businesses/:id/archive", controllers.ArchiveBusiness)
 	g.POST("/businesses/:id/restore", controllers.RestoreBusiness)
+	g.POST("/businesses/:id/demo", controllers.DemoAction)
+	g.GET("/demo-settings", controllers.GetDemoSettings)
+	g.PUT("/demo-settings", controllers.UpdateDemoSettings)
+	g.GET("/rebuild-targets", controllers.ListRebuildTargets)
+	g.POST("/businesses/:id/rebuild", controllers.RebuildBusiness)
+	g.GET("/devtools-pin", controllers.GetDevtoolsPin)
+	g.PUT("/devtools-pin", controllers.UpdateDevtoolsPin)
 
 	g.GET("/businesses/:id/users", controllers.ListBusinessUsers)
 	g.POST("/businesses/:id/users", controllers.CreateBusinessUser)
 	g.PATCH("/businesses/:id/users/:uid/status", controllers.SetBusinessUserStatus)
-	g.PATCH("/businesses/:id/users/:uid/role", controllers.SetBusinessUserRole)
 	g.POST("/businesses/:id/users/:uid/reset-password", controllers.ResetBusinessUserPassword)
 
 	// export and permanent deletion: the data itself is removed only by the background worker
@@ -50,6 +59,7 @@ func PlatformRoutes(e *echo.Echo) {
 	billing.GET("/plans", controllers.ListPlans)
 	billing.POST("/plans", controllers.CreatePlan)
 	billing.PATCH("/plans/:pid", controllers.UpdatePlan)
+	billing.DELETE("/plans/:pid", controllers.DeletePlan)
 	billing.GET("/businesses/:id/billing", controllers.GetBusinessBilling)
 	billing.PUT("/businesses/:id/subscription", controllers.AssignSubscription)
 	billing.POST("/businesses/:id/subscription/status", controllers.SetSubscriptionStatus)

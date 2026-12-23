@@ -16,11 +16,11 @@ import (
 )
 
 // Business users. users is the sign-in identity; business_memberships says which business a user works in, with which
-// role and whether they may use it. During the compatibility period users.role and users.is_active are written in step
+// role (always Staff, see auth.RoleStaff) and whether they may use it. During the compatibility period users.role and users.is_active are written in step
 // with the membership, because the previous backend version still reads them (see the tenancy runbook).
 
-// errLastAdmin stops a change that would leave a business without an active admin.
-var errLastAdmin = errors.New("last active admin")
+// errLastStaff stops a change that would leave a business with nobody who can sign in to it.
+var errLastStaff = errors.New("last active staff member")
 
 // errPlanLimit is the plan's active-user limit (optional billing pack); its text is shown as it is.
 type errPlanLimit struct{ message string }
@@ -88,19 +88,19 @@ func createMember(tx *gorm.DB, businessID uint, user *models.User, createdBy *ui
 	return tx.Create(&membership).Error
 }
 
-// activeAdmins counts the business's active admins whose own account is active.
-func activeAdmins(tx *gorm.DB, businessID uint) (int64, error) {
+// activeStaff counts the business's active staff whose own account is active.
+func activeStaff(tx *gorm.DB, businessID uint) (int64, error) {
 	var count int64
 	err := tx.Table("business_memberships").
 		Joins("JOIN users ON users.id = business_memberships.user_id").
 		Scopes(ForBusiness(businessID, "business_memberships")).
-		Where("business_memberships.role = ? AND business_memberships.is_active = true AND users.is_active = true", auth.RoleAdmin).
+		Where("business_memberships.is_active = true AND users.is_active = true").
 		Count(&count).Error
 	return count, err
 }
 
-// setMemberActive turns the user's access to the business on or off. Turning off the last active admin is refused
-// with errLastAdmin, so every business keeps someone who can manage it. Locks the business's memberships so two
+// setMemberActive turns the user's access to the business on or off. Turning off the last active staff member is
+// refused with errLastStaff, so every business keeps someone who can sign in and manage it. Locks the business's memberships so two
 // changes at once cannot both pass the check.
 func setMemberActive(tx *gorm.DB, businessID, userID uint, active bool) error {
 	var memberships []models.BusinessMembership
@@ -117,13 +117,13 @@ func setMemberActive(tx *gorm.DB, businessID, userID uint, active bool) error {
 	if target == nil {
 		return gorm.ErrRecordNotFound
 	}
-	if !active && target.Role == auth.RoleAdmin && target.IsActive {
-		count, err := activeAdmins(tx, businessID)
+	if !active && target.IsActive {
+		count, err := activeStaff(tx, businessID)
 		if err != nil {
 			return err
 		}
 		if count <= 1 {
-			return errLastAdmin
+			return errLastStaff
 		}
 	}
 	if active && !target.IsActive {

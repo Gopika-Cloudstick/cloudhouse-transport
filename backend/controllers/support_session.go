@@ -14,7 +14,7 @@ import (
 )
 
 // The business side of login-as: exchanging the one-time code in the app, ending the session from the app, and the
-// Business Admin's history of support sessions in their business.
+// business staff's history of support sessions in their business.
 
 // SupportLoginInput carries the one-time code from the console.
 type SupportLoginInput struct {
@@ -97,7 +97,7 @@ func EndOwnSupportSession(c echo.Context) error {
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Support session ended"})
 }
 
-// BusinessSupportSession is what a Business Admin sees of a support session in their business.
+// BusinessSupportSession is what the business's staff see of a support session in their business.
 type BusinessSupportSession struct {
 	ID          uint       `json:"id"`
 	AdminName   string     `json:"admin_name"`
@@ -114,7 +114,7 @@ type BusinessSupportSession struct {
 	State       string     `json:"state"`
 }
 
-// ListBusinessSupportSessions is the Business Admin's history of support sessions in their own business (sessions
+// ListBusinessSupportSessions is the staff's history of support sessions in their own business (sessions
 // that started; unused codes are not shown).
 func ListBusinessSupportSessions(c echo.Context) error {
 	page, limit := PageParams(c.QueryParam("page"), c.QueryParam("limit"))

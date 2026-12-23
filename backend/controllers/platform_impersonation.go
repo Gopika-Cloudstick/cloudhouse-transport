@@ -19,8 +19,10 @@ import (
 // Login-as from the console (plan §8.5). The console gets a one-time code; the code is exchanged in the app
 // (POST /api/v1/login/support) for a support token. Only a keyed hash of the code is stored.
 
-// LoginAsInput asks for a support session. TargetUserID is optional: the first active Business Admin by default.
-// Write mode needs the admin's password again and its own reason.
+// LoginAsInput asks for a support session. TargetUserID is optional: the business's first active staff member by default.
+// A read-only session needs nothing more: the console's "Login as" is one click per person, as in POS, and every use is
+// in the activity log and on the business's Support access list. Write mode needs a reason, its own reason and the
+// admin's password again.
 type LoginAsInput struct {
 	TargetUserID uint   `json:"target_user_id"`
 	Mode         string `json:"mode"`
@@ -62,7 +64,10 @@ func StartLoginAs(c echo.Context) error {
 	if input.Mode != models.SupportRead && input.Mode != models.SupportWrite {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Choose read-only or write access"})
 	}
-	reason, message := checkSupportReason(input.Reason, "The reason")
+	reason, message := strings.TrimSpace(input.Reason), ""
+	if input.Mode == models.SupportWrite || reason != "" {
+		reason, message = checkSupportReason(input.Reason, "The reason")
+	}
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
@@ -91,12 +96,13 @@ func StartLoginAs(c echo.Context) error {
 			return errSupportRefused
 		}
 		var target models.User
-		roles := []string{auth.RoleAdmin, auth.RoleStaff}
-		query := businessMembers(tx, business.ID).Where("users.is_active = true AND business_memberships.is_active = true").Where("business_memberships.role IN ?", roles)
+		query := businessMembers(tx, business.ID).Where("users.is_active = true AND business_memberships.is_active = true").
+			Where("business_memberships.role = ?", auth.RoleStaff)
 		if input.TargetUserID != 0 {
 			query = query.Where("users.id = ?", input.TargetUserID)
 		} else {
-			query = query.Where("business_memberships.role = ?", auth.RoleAdmin).Order("users.id ASC")
+			// no one chosen: the business's first active staff member (the account created with the business)
+			query = query.Order("users.id ASC")
 		}
 		if err := query.Take(&target).Error; err != nil {
 			refusal = "Choose an active member of this business"

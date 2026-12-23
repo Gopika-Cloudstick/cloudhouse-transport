@@ -76,12 +76,11 @@ func TestExpenseAndStaffEdgeCases(t *testing.T) {
 		}
 	}
 
-	// --- staff cannot touch a colleague's expense, not even to attach a file
-	if res := callMultipart(t, "PATCH", staff+expensePath+"/update", staffToken, expense, map[string][]byte{"bill.pdf": attachmentPDF}); res.Status != http.StatusNotFound {
-		t.Fatalf("staff attaching a file to the admin's expense: %d %v, want 404", res.Status, res.Body)
+	// --- every staff member may work on a colleague's expense, attaching a file included
+	if res := callMultipart(t, "PATCH", staff+expensePath+"/update", staffToken, expense, map[string][]byte{"bill.pdf": attachmentPDF}); res.Status != 200 {
+		t.Fatalf("staff attaching a file to a colleague's expense: %d %v, want 200", res.Status, res.Body)
 	}
-	// a staff member whose only record is a file on a colleague's expense (possible before staff were limited to their
-	// own expenses) cannot be deleted, and is told why
+	// a staff member whose only record is a file on a colleague's expense cannot be deleted, and is told why
 	var expenseID uint
 	config.DB.Raw("SELECT id FROM expenses WHERE id = ?", strings.TrimPrefix(expensePath, "/expense/")).Scan(&expenseID)
 	if err := config.DB.Exec(`INSERT INTO expense_attachments (business_id, expense_id, file_name, content_type, size_bytes, data, uploaded_by, created_at)
@@ -92,11 +91,11 @@ func TestExpenseAndStaffEdgeCases(t *testing.T) {
 		t.Errorf("deleting staff who attached a file: %d %v, want 409", res.Status, res.Body)
 	}
 
-	// --- staff cannot use the staff routes at all, their own row included (their password changes with the current one)
-	if res := call(t, "PATCH", staff+"/staff/"+staffID+"/reset-password", staffToken, map[string]string{"password": "Another2pass"}); res.Status != http.StatusForbidden {
-		t.Errorf("staff resetting their own password: %d, want 403", res.Status)
+	// --- nobody resets their own password through the staff routes (it changes with the current one, in Settings)
+	if res := call(t, "PATCH", staff+"/staff/"+staffID+"/reset-password", staffToken, map[string]string{"password": "Another2pass"}); res.Status != http.StatusConflict {
+		t.Errorf("staff resetting their own password: %d, want 409", res.Status)
 	}
-	if res := call(t, "PATCH", admin+"/staff/"+strconv.Itoa(int(adminID))+"/reset-password", adminToken, map[string]string{"password": "Another2pass"}); res.Status != http.StatusNotFound {
-		t.Errorf("admin resetting their own password through the staff route: %d, want 404", res.Status)
+	if res := call(t, "PATCH", admin+"/staff/"+strconv.Itoa(int(adminID))+"/reset-password", adminToken, map[string]string{"password": "Another2pass"}); res.Status != http.StatusConflict {
+		t.Errorf("the first staff member resetting their own password through the staff route: %d, want 409", res.Status)
 	}
 }

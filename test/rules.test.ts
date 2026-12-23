@@ -133,11 +133,11 @@ describe("other rules", () => {
 		expect(userCan(null, PERMISSIONS.invoiceView)).toBe(false)
 	})
 	it("allows nothing when the session has no permission list", () => {
-		const old = { id: 1, name: "A", email: "a@b.co", role: "admin" }
+		const old = { id: 1, name: "A", email: "a@b.co", role: "mechanic" }
 		for (const permission of Object.values(PERMISSIONS)) expect(userCan(old, permission)).toBe(false)
 	})
 	it("knows which modules are on", () => {
-		const user = { id: 1, name: "A", email: "a@b.co", role: "admin", permissions: [], modules: ["dashboard", "customers"] }
+		const user = { id: 1, name: "A", email: "a@b.co", role: "mechanic", permissions: [], modules: ["dashboard", "customers"] }
 		expect(moduleOn(user, "customers")).toBe(true)
 		expect(moduleOn(user, "expenses")).toBe(false)
 		expect(moduleOn({ ...user, modules: undefined }, "expenses")).toBe(true)

@@ -30,7 +30,7 @@ export const authService = {
 	async endSupportSession(userId: number): Promise<void> {
 		await api.postEvents(base(userId) + "/support-session/end")
 	},
-	/** Support sessions in the business (Business Admin only). */
+	/** Support sessions in the business (staff with access to Settings). */
 	async supportSessions(userId: number): Promise<Paginated<SupportSessionRecord>> {
 		const response = await api.getEvents(base(userId) + "/support-sessions", { params: { page: 1, limit: 50 } })
 		return response.data.message

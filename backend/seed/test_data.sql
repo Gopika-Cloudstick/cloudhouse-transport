@@ -13,14 +13,14 @@ BEGIN
 		RAISE EXCEPTION 'Refusing to add sample data to "%": the database name must end in _test', current_database();
 	END IF;
 	IF EXISTS (SELECT 1 FROM customers) OR EXISTS (SELECT 1 FROM invoices) OR EXISTS (SELECT 1 FROM expenses)
-		OR EXISTS (SELECT 1 FROM users WHERE role = 'mechanic') THEN
+		OR (SELECT count(*) FROM business_memberships WHERE business_id = 1) > 1 THEN
 		RAISE EXCEPTION 'This database already has customers, invoices, expenses or staff; nothing was added';
 	END IF;
 	IF NOT EXISTS (SELECT 1 FROM businesses WHERE id = 1) THEN
 		RAISE EXCEPTION 'Business #1 does not exist: start the backend once first, so the migrations run';
 	END IF;
-	IF NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin') THEN
-		RAISE EXCEPTION 'Start the backend once first, so the admin account exists';
+	IF NOT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = 1) THEN
+		RAISE EXCEPTION 'Start the backend once first, so the first staff account exists';
 	END IF;
 END $$;
 
@@ -37,7 +37,7 @@ SELECT 1, v.name FROM (VALUES ('Emirates NBD'), ('ADCB'), ('Mashreq Bank'), ('Du
 -- Staff: two active, one deactivated
 INSERT INTO users (name, email, password_hash, role, phone, address, city, country, is_active, created_by)
 SELECT v.name, v.email, '$2a$10$MzNkPF9/cx59VIh2gzNpBuqNJFESwLxVUbbNKCSggddAYabVVzndq', 'mechanic', v.phone, v.address, v.city, 'UAE', v.active,
-	(SELECT min(id) FROM users WHERE role = 'admin')
+	(SELECT min(user_id) FROM business_memberships WHERE business_id = 1)
 FROM (VALUES
 	('Test Staff One', 'staff1@example.com', '0500000101', 'Al Quoz Industrial 3', 'Dubai', true),
 	('Test Staff Two', 'staff2@example.com', '0500000102', 'Industrial Area 11', 'Sharjah', true),
@@ -181,32 +181,32 @@ FROM s_new s WHERE s.invoice_id = i.id;
 -- Expense categories: one unused (can be deleted) and one inactive
 INSERT INTO expense_categories (business_id, name, is_active) VALUES (1, 'Test Unused Category', true), (1, 'Test Inactive Category', false) ON CONFLICT DO NOTHING;
 
--- Expenses: every category and mode, by the admin and both active staff, spread over the year
+-- Expenses: every category and mode, by the first staff account and both active staff, spread over the year
 INSERT INTO expenses (business_id, expense_date, category_id, description, amount, mode, bank_name, reference, notes, created_by, created_at, updated_at)
 SELECT 1, t.today - e.ago, c.id, e.descr, e.amount, e.mode, CASE e.mode WHEN 'Bank Transfer' THEN 'Emirates NBD' WHEN 'Card' THEN 'ADCB' ELSE '' END,
-	e.ref, e.notes, CASE e.who WHEN 'admin' THEN (SELECT min(id) FROM users WHERE role = 'admin') ELSE (SELECT id FROM users WHERE email = e.who || '@example.com') END,
+	e.ref, e.notes, CASE e.who WHEN 'owner' THEN (SELECT min(user_id) FROM business_memberships WHERE business_id = 1) ELSE (SELECT id FROM users WHERE email = e.who || '@example.com') END,
 	t.today - e.ago + time '09:00', t.today - e.ago + time '09:00'
 FROM (VALUES
 	(0, 'Fuel', 'Diesel for TEST A 10001', 420.00, 'Card', 'TEST-EXP-01', '', 'staff1'),
 	(0, 'Tolls & Parking', 'Salik top-up', 100.00, 'UPI', '', '', 'staff2'),
 	(1, 'Vehicle Maintenance & Repairs', 'Brake pads for TEST A 10002', 685.50, 'Cash', '', 'Both axles', 'staff1'),
-	(2, 'Office Supplies', 'Printer paper and toner', 215.75, 'Card', 'TEST-EXP-04', '', 'admin'),
+	(2, 'Office Supplies', 'Printer paper and toner', 215.75, 'Card', 'TEST-EXP-04', '', 'owner'),
 	(4, 'Fuel', 'Diesel for TEST B 20001', 510.00, 'Cash', '', '', 'staff2'),
-	(7, 'Other', 'Driver uniforms', 340.00, 'Cash', '', '', 'admin'),
-	(10, 'Utilities', 'Electricity and water', 890.25, 'Bank Transfer', 'TEST-EXP-07', '', 'admin'),
-	(14, 'Rent', 'Yard and office rent', 3500.00, 'Bank Transfer', 'TEST-EXP-08', 'Monthly', 'admin'),
-	(15, 'Salaries & Wages', 'Driver salaries', 6200.00, 'Bank Transfer', 'TEST-EXP-09', 'Monthly', 'admin'),
+	(7, 'Other', 'Driver uniforms', 340.00, 'Cash', '', '', 'owner'),
+	(10, 'Utilities', 'Electricity and water', 890.25, 'Bank Transfer', 'TEST-EXP-07', '', 'owner'),
+	(14, 'Rent', 'Yard and office rent', 3500.00, 'Bank Transfer', 'TEST-EXP-08', 'Monthly', 'owner'),
+	(15, 'Salaries & Wages', 'Driver salaries', 6200.00, 'Bank Transfer', 'TEST-EXP-09', 'Monthly', 'owner'),
 	(20, 'Fuel', 'Diesel for TEST C 30001', 465.00, 'Card', '', '', 'staff1'),
 	(26, 'Vehicle Maintenance & Repairs', 'Oil change and filters', 390.00, 'UPI', '', '', 'staff2'),
 	(33, 'Tolls & Parking', 'Port entry and parking', 75.00, 'Cash', '', '', 'staff1'),
-	(45, 'Salaries & Wages', 'Driver salaries', 6200.00, 'Bank Transfer', 'TEST-EXP-13', 'Monthly', 'admin'),
+	(45, 'Salaries & Wages', 'Driver salaries', 6200.00, 'Bank Transfer', 'TEST-EXP-13', 'Monthly', 'owner'),
 	(60, 'Fuel', 'Diesel, fleet', 1280.00, 'Card', '', '', 'staff2'),
-	(85, 'Vehicle Maintenance & Repairs', 'Two new tyres for TEST G 70001', 1750.00, 'Bank Transfer', 'TEST-EXP-15', '', 'admin'),
-	(120, 'Rent', 'Yard and office rent', 3500.00, 'Bank Transfer', 'TEST-EXP-16', 'Monthly', 'admin'),
-	(160, 'Utilities', 'Internet and phones', 399.00, 'UPI', '', '', 'admin'),
+	(85, 'Vehicle Maintenance & Repairs', 'Two new tyres for TEST G 70001', 1750.00, 'Bank Transfer', 'TEST-EXP-15', '', 'owner'),
+	(120, 'Rent', 'Yard and office rent', 3500.00, 'Bank Transfer', 'TEST-EXP-16', 'Monthly', 'owner'),
+	(160, 'Utilities', 'Internet and phones', 399.00, 'UPI', '', '', 'owner'),
 	(210, 'Fuel', 'Diesel, fleet', 1150.00, 'Cash', '', '', 'staff1'),
-	(255, 'Other', 'Vehicle registration renewal', 820.00, 'Card', '', '', 'admin'),
-	(300, 'Office Supplies', 'Office chairs', 560.00, 'Card', '', '', 'admin')
+	(255, 'Other', 'Vehicle registration renewal', 820.00, 'Card', '', '', 'owner'),
+	(300, 'Office Supplies', 'Office chairs', 560.00, 'Card', '', '', 'owner')
 ) AS e(ago, category, descr, amount, mode, ref, notes, who)
 JOIN expense_categories c ON c.business_id = 1 AND c.name = e.category CROSS JOIN t
 ORDER BY e.ago DESC;

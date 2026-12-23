@@ -1,21 +1,27 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, matchPath, Outlet, useLocation, useNavigate, useOutletContext } from "react-router-dom"
-import logo from "../assets/cloudhouse-logo-small.png"
+import logo from "../assets/transport-logo.png"
 import { platformApi } from "../api/platform"
 import { useSession } from "../auth/session"
 import { SuperAdminIcon } from "../kit/components/SuperAdminIcon"
 import type { IconName } from "../kit/types/dashboard-types"
 import { SupportBanner } from "../pages/support/SupportSessions"
+import { BusinessWizard, type DemoStart, type WizardStep } from "../pages/business/BusinessWizard"
+import type { BusinessDetail } from "../api/types"
 
 // --- Outlet context: what every console page can reach ---
 
 export interface ShellContext {
 	/** Where a business page puts its back / identity / actions toolbar: above the page, in place of the summary cards. */
 	detailBar: HTMLDivElement | null
+	/** Opens the create / edit business wizard (null creates), on a step. onSaved hears the edit's message; demo creates a
+	 * demo business with this period and code (both editable in the form). */
+	openWizard: (detail: BusinessDetail | null, openAt?: WizardStep, onSaved?: (message: string) => void, demo?: DemoStart) => void
 }
 
-export const useShell = () => useOutletContext<ShellContext | undefined>() ?? { detailBar: null }
+const NO_SHELL: ShellContext = { detailBar: null, openWizard: () => undefined }
+export const useShell = () => useOutletContext<ShellContext | undefined>() ?? NO_SHELL
 
 // --- Navigation ---
 
@@ -34,9 +40,7 @@ const NAV: { group: string; items: NavEntry[] }[] = [
 		group: "Main Navigation",
 		items: [
 			{ to: "/", label: "Businesses", icon: "building", title: "Businesses", subtitle: "Every transport business on the platform, and what each can use." },
-			{ to: "/overview", label: "Overview", icon: "layers", title: "Overview", subtitle: "New businesses, recent activity and suspended businesses at a glance." },
-			{ to: "/plans", label: "Plans", icon: "tag", title: "Plans", subtitle: "What a business pays: price, cycle, user limit and modules.", billing: true },
-			{ to: "/support", label: "Support Sessions", icon: "lock", title: "Support Sessions", subtitle: "Every login-as session: who, why, and how it ended. Start one from a business's page." },
+			{ to: "/plans", label: "Plans & Tiers", icon: "layers", title: "Plans & Tiers", subtitle: "What a business pays: price, cycle, user limit and modules.", billing: true },
 		],
 	},
 	{
@@ -46,11 +50,9 @@ const NAV: { group: string; items: NavEntry[] }[] = [
 ]
 
 const ACCOUNT: NavEntry = { to: "/account", label: "My Account", icon: "user", title: "My Account", subtitle: "Your console sign-in and password." }
-const NEW_BUSINESS: NavEntry = { to: "/businesses/new", label: "New Business", icon: "building", title: "New Business", subtitle: "Create a transport business and its first admin." }
 const DETAIL: NavEntry = { to: "/businesses/:id", label: "Business", icon: "building", title: "Business", subtitle: "One business: its users, settings, modules, support access and data." }
 
 function currentEntry(pathname: string): NavEntry {
-	if (pathname === "/businesses/new") return NEW_BUSINESS
 	if (matchPath("/businesses/:id", pathname)) return DETAIL
 	if (pathname.startsWith("/account")) return ACCOUNT
 	const entries = NAV.flatMap((group) => group.items)
@@ -68,7 +70,9 @@ export function Shell() {
 	const [detailBar, setDetailBar] = useState<HTMLDivElement | null>(null)
 	const current = currentEntry(pathname)
 	const onDetail = current === DETAIL
-	const showCards = !onDetail && current !== NEW_BUSINESS && current !== ACCOUNT
+	const showCards = !onDetail && current !== ACCOUNT
+	const [wizard, setWizard] = useState<{ detail: BusinessDetail | null; openAt: WizardStep; onSaved?: ((message: string) => void) | undefined; demo?: DemoStart | undefined } | null>(null)
+	const context: ShellContext = { detailBar, openWizard: (detail, openAt = "profile", onSaved, demo) => setWizard({ detail, openAt, onSaved, demo }) }
 
 	const overview = useQuery({ queryKey: ["dashboard"], queryFn: platformApi.dashboard, enabled: showCards })
 	const plans = useQuery({ queryKey: ["plans"], queryFn: platformApi.plans, enabled: showCards && features.billing })
@@ -90,10 +94,10 @@ export function Shell() {
 		<div className="sa-shell sa-vars">
 			<aside className="sa-side">
 				<div className="sa-side-brand">
-					<img src={logo} alt="" draggable={false} />
+					<img className="transport-logo" src={logo} alt="CloudHouse Transport" draggable={false} />
 					<span className="sa-wordmark">
 						<b>CloudHouse</b>
-						<span>Transport Superadmin</span>
+						<span>Superadmin Console</span>
 					</span>
 				</div>
 
@@ -119,12 +123,7 @@ export function Shell() {
 					))}
 					<div className="sa-nav-group">
 						<p className="sa-nav-label">Quick Actions</p>
-						<button
-							type="button"
-							className={`sa-nav-item${current === NEW_BUSINESS ? " active" : ""}`}
-							aria-current={current === NEW_BUSINESS ? "page" : undefined}
-							onClick={() => navigate(NEW_BUSINESS.to)}
-						>
+						<button type="button" className="sa-nav-item" onClick={() => setWizard({ detail: null, openAt: "profile" })}>
 							<SuperAdminIcon name="building" />
 							New Business
 						</button>
@@ -152,7 +151,7 @@ export function Shell() {
 							<span className="sa-avatar">
 								<SuperAdminIcon name="user" />
 							</span>
-							{admin && <span className="sa-topbar-name">{admin.name || admin.email}</span>}
+							{admin && <span className="sa-topbar-name">{admin.email}</span>}
 						</Link>
 						<button type="button" className="sa-btn" onClick={() => signOut()}>
 							Sign out
@@ -174,9 +173,23 @@ export function Shell() {
 				)}
 
 				<div className="sa-content">
-					<Outlet context={{ detailBar } satisfies ShellContext} />
+					<Outlet context={context} />
 				</div>
 			</div>
+
+			{wizard && (
+				<BusinessWizard
+					detail={wizard.detail}
+					openAt={wizard.openAt}
+					onClose={() => setWizard(null)}
+					{...(wizard.onSaved ? { onSaved: wizard.onSaved } : {})}
+					{...(wizard.demo ? { demo: wizard.demo } : {})}
+					onOpenBusiness={(id) => {
+						setWizard(null)
+						navigate(`/businesses/${id}`)
+					}}
+				/>
+			)}
 		</div>
 	)
 }

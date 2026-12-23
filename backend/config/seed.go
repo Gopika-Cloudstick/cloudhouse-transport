@@ -29,18 +29,19 @@ func SeedAdmin() {
 		log.Fatalf("❌ Could not hash the admin password: %s", err.Error())
 	}
 	isActive := true
-	admin := models.User{Name: name, Email: email, PasswordHash: hash, Role: "admin", IsActive: &isActive}
-	// The first admin works in business #1, which migration 0022 created from the existing settings.
+	// The first account is Staff, the only business role (ADMIN_* keep their names so existing .env files still work).
+	// It works in business #1, which migration 0022 created from the existing settings.
+	admin := models.User{Name: name, Email: email, PasswordHash: hash, Role: "mechanic", IsActive: &isActive}
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&admin).Error; err != nil {
 			return err
 		}
-		return tx.Create(&models.BusinessMembership{UserID: admin.ID, BusinessID: 1, Role: "admin", IsActive: true}).Error
+		return tx.Create(&models.BusinessMembership{UserID: admin.ID, BusinessID: 1, Role: "mechanic", IsActive: true}).Error
 	})
 	if err != nil {
-		log.Fatalf("❌ Could not create the admin user: %s", err.Error())
+		log.Fatalf("❌ Could not create the first staff account: %s", err.Error())
 	}
-	fmt.Println("✅ Created the first admin user:", email)
+	fmt.Println("✅ Created the first staff account:", email)
 }
 
 // SeedPlatformAdmin creates the first platform console admin from PLATFORM_ADMIN_EMAIL / PLATFORM_ADMIN_PASSWORD

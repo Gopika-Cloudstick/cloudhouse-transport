@@ -2,9 +2,10 @@ import { useEffect, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
+import { toast } from "../../ui/toast"
 import type { BusinessSettings } from "../../api/types"
 import { Alert, ErrorState, Loading } from "../../ui/Feedback"
-import { Button, TextArea, TextField } from "../../ui/Form"
+import { TextArea, TextField } from "../../ui/Form"
 import { PREFIX } from "../validation"
 
 type Form = Omit<BusinessSettings, "invoice_number_preview">
@@ -42,6 +43,7 @@ export function SettingsTab({ businessId }: { businessId: number }) {
 	const save = useMutation({
 		mutationFn: (body: Form) => platformApi.updateSettings(businessId, body),
 		onSuccess: (saved) => {
+			toast.success(`Settings saved. Next invoice: ${saved.invoice_number_preview}`)
 			queryClient.setQueryData(["settings", businessId], saved)
 			queryClient.invalidateQueries({ queryKey: ["audit"] })
 		},
@@ -63,24 +65,23 @@ export function SettingsTab({ businessId }: { businessId: number }) {
 		if (Object.keys(e).length === 0) save.mutate({ ...form, invoice_prefix: form.invoice_prefix.toUpperCase() })
 	}
 	return (
-		<form className="card" onSubmit={submit} noValidate>
-			<h2>Settings & invoice</h2>
-			<p className="muted small">What is printed on this business's invoices. The Business Admin can change these in the app too.</p>
-			{save.isSuccess && <Alert kind="success">Settings saved. Next invoice: {save.data.invoice_number_preview}</Alert>}
+		<form className="sa-panel" onSubmit={submit} noValidate>
+			<h3>Settings & invoice</h3>
+			<p className="sa-hint">What is printed on this business's invoices. Its staff can change these in the app too.</p>
 			{save.isError && <Alert kind="error">{errorMessage(save.error)}</Alert>}
 			<h3>Invoice numbers</h3>
-			<div className="form-row">
+			<div className="sa-grid-2">
 				<TextField label="Prefix" value={form.invoice_prefix} onChange={(e) => set("invoice_prefix", e.target.value.toUpperCase())} error={errors.invoice_prefix} />
 				<TextField label="Digits" type="number" min={1} max={10} value={form.invoice_padding} onChange={(e) => set("invoice_padding", Number(e.target.value))} error={errors.invoice_padding} />
 				<TextField label="Next number" type="number" min={1} value={form.next_invoice_number} onChange={(e) => set("next_invoice_number", Number(e.target.value))} error={errors.next_invoice_number} />
 			</div>
-			<label className="checkbox">
+			<label className="sa-check">
 				<input type="checkbox" checked={form.invoice_include_year} onChange={(e) => set("invoice_include_year", e.target.checked)} />
 				<span>Include the year in invoice numbers</span>
 			</label>
-			<p className="muted small">Current next invoice: {query.data?.invoice_number_preview}</p>
+			<p className="sa-hint">Current next invoice: {query.data?.invoice_number_preview}</p>
 			<h3>Company, tax and bank details</h3>
-			<div className="form-row">
+			<div className="sa-grid-2">
 				{TEXT.map((field) =>
 					field.area ? (
 						<TextArea key={field.key} label={field.label} required={field.required} rows={2} value={String(form[field.key] ?? "")} onChange={(e) => set(field.key, e.target.value as never)} error={errors[field.key]} />
@@ -89,9 +90,11 @@ export function SettingsTab({ businessId }: { businessId: number }) {
 					),
 				)}
 			</div>
-			<Button type="submit" busy={save.isPending}>
-				Save settings
-			</Button>
+			<div className="sa-panel-actions">
+				<button type="submit" className="sa-btn primary" disabled={save.isPending} aria-busy={save.isPending}>
+					{save.isPending ? "Working…" : "Save settings"}
+				</button>
+			</div>
 		</form>
 	)
 }

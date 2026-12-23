@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { platformApi } from "../api/platform"
 import { errorMessage } from "../api/client"
+import { toast } from "../ui/toast"
 import { useSession } from "../auth/session"
 import { Alert } from "../ui/Feedback"
 import { Button, TextField } from "../ui/Form"
@@ -15,6 +16,7 @@ export function AccountPage() {
 	const change = useMutation({
 		mutationFn: () => platformApi.changePassword(form.current, form.next, form.confirm),
 		onSuccess: (result) => {
+			toast.success("Password changed")
 			if (result?.token) replaceToken(result.token)
 			setForm({ current: "", next: "", confirm: "" })
 		},
@@ -34,10 +36,9 @@ export function AccountPage() {
 			<p className="sa-hint" style={{ marginBottom: 12 }}>
 				Signed in as {admin?.email} · last sign-in {formatDateTime(admin?.last_login_at)}
 			</p>
-			<form className="card" style={{ maxWidth: 520 }} onSubmit={submit} noValidate>
-				<h2>Change password</h2>
-				<p className="muted small">At least 12 characters with a letter and a number. Your other console sessions end.</p>
-				{change.isSuccess && <Alert kind="success">Password changed</Alert>}
+			<form className="sa-panel" style={{ maxWidth: 520 }} onSubmit={submit} noValidate>
+				<h3>Change password</h3>
+				<span className="sa-hint">At least 12 characters with a letter and a number. Your other console sessions end.</span>
 				{change.isError && <Alert kind="error">{errorMessage(change.error)}</Alert>}
 				<TextField label="Current password" type="password" autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} error={errors.current} />
 				<TextField label="New password" type="password" autoComplete="new-password" value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} error={errors.next} />

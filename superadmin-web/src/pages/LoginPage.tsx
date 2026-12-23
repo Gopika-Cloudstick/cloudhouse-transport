@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { Navigate, useLocation, useNavigate } from "react-router-dom"
-import logo from "../assets/cloudhouse-logo-small.png"
+import logo from "../assets/transport-logo.png"
 import { useSession } from "../auth/session"
 import { errorMessage } from "../api/client"
 import { SuperAdminIcon } from "../kit/components/SuperAdminIcon"
@@ -43,7 +43,7 @@ export function LoginPage() {
 		<div className="sa-login">
 			<form className="sa-login-card" onSubmit={submit} noValidate>
 				<div className="sa-login-head">
-					<img src={logo} alt="" draggable={false} />
+					<img className="transport-logo" src={logo} alt="CloudHouse Transport" draggable={false} />
 					<h1>Welcome back</h1>
 					<p>Sign in to the CloudHouse Transport superadmin console</p>
 				</div>
@@ -86,7 +86,7 @@ export function LoginPage() {
 					{busy ? "Signing in…" : "Sign in"}
 				</button>
 			</form>
-			<p className="sa-login-foot">CloudHouse Technologies · Transport Superadmin Console</p>
+			<p className="sa-login-foot">CloudHouse Technologies</p>
 		</div>
 	)
 }

@@ -2,12 +2,14 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
+import { toast } from "../../ui/toast"
 import type { BillingOverview, BillingPayment, Charge, SubscriptionStatus } from "../../api/types"
 import { Alert, EmptyState, ErrorState, Loading } from "../../ui/Feedback"
-import { Button, SelectField, TextArea, TextField } from "../../ui/Form"
-import { ConfirmWithReason, Modal } from "../../ui/Dialogs"
+import { KitSelectField, TextField } from "../../ui/Form"
+import { ConfirmWithReason, Modal, ReasonBox } from "../../ui/Dialogs"
 import { formatDate, formatDateTime } from "../../ui/Status"
 import { MONEY, cycleLabel } from "./PlansPage"
+import { TruncText } from "../../kit/components/TruncText"
 
 export const SUBSCRIPTION_STATUS: Record<SubscriptionStatus, { label: string; note: string }> = {
 	trial: { label: "Trial", note: "Works normally until the trial ends." },
@@ -46,11 +48,10 @@ export function BillingTab({ businessId }: { businessId: number }) {
 	const queryClient = useQueryClient()
 	const billing = useQuery({ queryKey: ["billing", businessId], queryFn: () => platformApi.billing(businessId) })
 	const [dialog, setDialog] = useState<Dialog | null>(null)
-	const [done, setDone] = useState("")
 	const saved = (overview: BillingOverview, message: string) => {
 		queryClient.setQueryData(["billing", businessId], overview)
 		queryClient.invalidateQueries({ queryKey: ["audit"] })
-		setDone(message)
+		toast.success(message)
 		setDialog(null)
 	}
 	if (billing.isPending) return <Loading label="Loading billing" />
@@ -58,24 +59,21 @@ export function BillingTab({ businessId }: { businessId: number }) {
 	const { subscription, plan, charges, history, active_users } = billing.data
 	return (
 		<>
-			{done && (
-				<Alert kind="success" onClose={() => setDone("")}>
-					{done}
-				</Alert>
-			)}
 			<Alert kind="info">
 				There is no payment provider: charges and payments here are recorded by hand for money actually received. Nothing is charged to a card.
 			</Alert>
-			<section className="card" style={{ marginBottom: 16 }}>
-				<div className="card-head">
-					<h2>Subscription</h2>
-					<div className="modal-actions" style={{ margin: 0 }}>
+			<div className="sa-panel">
+				<div className="sa-panel-head">
+					<h3>Subscription</h3>
+					<div className="sa-actions">
 						{subscription && (
-							<Button kind="secondary" onClick={() => setDialog({ kind: "status" })}>
+							<button type="button" className="sa-btn" onClick={() => setDialog({ kind: "status" })}>
 								Change status
-							</Button>
+							</button>
 						)}
-						<Button onClick={() => setDialog({ kind: "assign" })}>{subscription ? "Change plan" : "Assign a plan"}</Button>
+						<button type="button" className="sa-btn primary" onClick={() => setDialog({ kind: "assign" })}>
+							{subscription ? "Change plan" : "Assign a plan"}
+						</button>
 					</div>
 				</div>
 				{!subscription || !plan ? (
@@ -86,12 +84,12 @@ export function BillingTab({ businessId }: { businessId: number }) {
 						{(subscription.status === "suspended" || subscription.status === "cancelled") && (
 							<Alert kind="error">Nobody in this business can sign in because of its subscription.</Alert>
 						)}
-						<dl className="kv">
+						<dl className="sa-kv">
 							<dt>Plan</dt>
 							<dd>{plan.name}</dd>
 							<dt>Status</dt>
 							<dd>
-								<SubscriptionPill status={subscription.status} /> {subscription.status_reason && <span className="muted small">{subscription.status_reason}</span>}
+								<SubscriptionPill status={subscription.status} /> {subscription.status_reason && <span className="sa-biz-sub">{subscription.status_reason}</span>}
 							</dd>
 							<dt>Price</dt>
 							<dd>
@@ -110,20 +108,20 @@ export function BillingTab({ businessId }: { businessId: number }) {
 						</dl>
 					</>
 				)}
-			</section>
+			</div>
 
-			<section className="card" style={{ marginBottom: 16 }}>
-				<div className="card-head">
-					<h2>Charges</h2>
-					<Button kind="secondary" onClick={() => setDialog({ kind: "charge" })}>
-						Add charge
-					</Button>
+			<div className="sa-panel">
+				<div className="sa-panel-head">
+					<h3>Charges</h3>
+					<button type="button" className="sa-btn" onClick={() => setDialog({ kind: "charge" })}>
+						+ Add charge
+					</button>
 				</div>
 				{charges.length === 0 ? (
 					<EmptyState title="No charges" />
 				) : (
-					<div className="table-wrap">
-						<table>
+					<div className="sa-panel-table">
+						<table className="sa-table sa-table-compact">
 							<thead>
 								<tr>
 									<th>Due</th>
@@ -131,7 +129,7 @@ export function BillingTab({ businessId }: { businessId: number }) {
 									<th>Amount</th>
 									<th>Received</th>
 									<th>Status</th>
-									<th />
+									<th aria-label="Actions" />
 								</tr>
 							</thead>
 							<tbody>
@@ -146,18 +144,18 @@ export function BillingTab({ businessId }: { businessId: number }) {
 												{charge.status === "due" ? "Due" : charge.status === "paid" ? "Paid" : "Cancelled"}
 											</span>
 										</td>
-										<td>
+										<td className="sa-actions">
 											{charge.status === "due" && (
-												<div className="modal-actions" style={{ margin: 0 }}>
-													<Button kind="secondary" onClick={() => setDialog({ kind: "pay", charge })}>
+												<>
+													<button type="button" className="sa-btn" onClick={() => setDialog({ kind: "pay", charge })}>
 														Record payment
-													</Button>
+													</button>
 													{charge.paid_amount === 0 && (
-														<Button kind="ghost" onClick={() => setDialog({ kind: "cancel", charge })}>
+														<button type="button" className="sa-btn danger" onClick={() => setDialog({ kind: "cancel", charge })}>
 															Cancel
-														</Button>
+														</button>
 													)}
-												</div>
+												</>
 											)}
 										</td>
 									</tr>
@@ -166,25 +164,41 @@ export function BillingTab({ businessId }: { businessId: number }) {
 						</table>
 					</div>
 				)}
-			</section>
+			</div>
 
-			<section className="card">
-				<h2>History</h2>
+			<div className="sa-panel">
+				<h3>History</h3>
 				{history.length === 0 ? (
 					<EmptyState title="No changes yet" />
 				) : (
-					<ul className="plain-list">
-						{history.map((event) => (
-							<li key={event.id}>
-								<strong>{formatDateTime(event.created_at)}</strong> · {event.plan_name}
-								{event.from_status && event.from_status !== event.to_status ? ` · ${event.from_status} → ${event.to_status}` : ` · ${event.to_status}`}
-								{" · "}
-								{event.admin_email || "automatic"} · <span className="muted">{event.reason}</span>
-							</li>
-						))}
-					</ul>
+					<div className="sa-panel-table">
+						<table className="sa-table sa-table-compact">
+							<thead>
+								<tr>
+									<th>When</th>
+									<th>Plan</th>
+									<th>Status</th>
+									<th>By</th>
+									<th>Reason</th>
+								</tr>
+							</thead>
+							<tbody>
+								{history.map((event) => (
+									<tr key={event.id}>
+										<td>{formatDateTime(event.created_at)}</td>
+										<td>{event.plan_name}</td>
+										<td>{event.from_status && event.from_status !== event.to_status ? `${event.from_status} → ${event.to_status}` : event.to_status}</td>
+										<td>{event.admin_email || "automatic"}</td>
+										<td>
+											<TruncText text={event.reason} />
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
 				)}
-			</section>
+			</div>
 
 			{dialog?.kind === "assign" && <AssignPlanDialog businessId={businessId} current={plan?.id} onClose={() => setDialog(null)} onSaved={(o) => saved(o, "Subscription saved")} />}
 			{dialog?.kind === "status" && subscription && (
@@ -228,16 +242,18 @@ function useSubmit(onSaved: (overview: BillingOverview) => void) {
 	return { busy, error, run }
 }
 
+/** A billing dialog's footer, as the console kit draws it: Cancel and the action on the right, "Working…" while saving. */
 function Actions({ busy, label, onClose, onSave, danger }: { busy: boolean; label: string; onClose: () => void; onSave: () => void; danger?: boolean }) {
 	return (
-		<div className="modal-actions">
-			<Button kind="secondary" onClick={onClose} disabled={busy}>
+		<>
+			<span className="sa-foot-spacer" />
+			<button type="button" className="sa-btn" onClick={onClose} disabled={busy}>
 				Cancel
-			</Button>
-			<Button kind={danger ? "danger" : "primary"} onClick={onSave} busy={busy}>
-				{label}
-			</Button>
-		</div>
+			</button>
+			<button type="button" className={`sa-btn ${danger ? "danger" : "primary"}`} onClick={onSave} disabled={busy} aria-busy={busy}>
+				{busy ? "Working…" : label}
+			</button>
+		</>
 	)
 }
 
@@ -251,37 +267,42 @@ function AssignPlanDialog({ businessId, current, onClose, onSaved }: { businessI
 	const chosen = planId || String(offered[0]?.id ?? "")
 	const invalid = reason.trim().length < 5 || !chosen
 	return (
-		<Modal title={current ? "Change plan" : "Assign a plan"} onClose={busy ? () => {} : onClose}>
+		<Modal
+			title={current ? "Change plan" : "Assign a plan"}
+			onClose={busy ? () => {} : onClose}
+			foot={
+				<Actions
+					busy={busy}
+					label="Save"
+					onClose={onClose}
+					onSave={() => {
+						setTouched(true)
+						if (!invalid) run(() => platformApi.assignPlan(businessId, { plan_id: Number(chosen), reason: reason.trim() }))
+					}}
+				/>
+			}
+		>
 			{plans.isPending ? (
 				<Loading label="Loading plans" />
 			) : offered.length === 0 ? (
-				<EmptyState title="No plans offered">Create a plan on the Plans page first.</EmptyState>
+				<EmptyState title="No active plans">Create a plan, or restore an archived one, on Plans & Tiers first.</EmptyState>
 			) : (
 				<>
-					<SelectField
+					<KitSelectField
 						label="Plan"
 						value={chosen}
-						onChange={(e) => setPlanId(e.target.value)}
+						onChange={(v) => setPlanId(v)}
 						options={offered.map((p) => ({ value: String(p.id), label: `${p.name} · ${p.currency} ${p.price.toFixed(2)} / ${cycleLabel(p.cycle)}` }))}
 					/>
-					<p className="muted small">
+					<p className="sa-hint">
 						{current
 							? "The new plan's price applies from now on; the status and period stay the same. Its modules and user limit apply at once."
 							: "A plan with a trial starts as a trial; otherwise it starts active for one billing period."}
 					</p>
-					<TextArea label="Reason" required rows={2} value={reason} onChange={(e) => setReason(e.target.value)} error={touched && reason.trim().length < 5 ? "Please give a reason (at least 5 characters)" : undefined} />
+					<ReasonBox value={reason} onChange={setReason} error={touched && reason.trim().length < 5 ? "Please give a reason (at least 5 characters)" : undefined} />
 				</>
 			)}
 			{error && <Alert kind="error">{error}</Alert>}
-			<Actions
-				busy={busy}
-				label="Save"
-				onClose={onClose}
-				onSave={() => {
-					setTouched(true)
-					if (!invalid) run(() => platformApi.assignPlan(businessId, { plan_id: Number(chosen), reason: reason.trim() }))
-				}}
-			/>
 		</Modal>
 	)
 }
@@ -294,27 +315,32 @@ function StatusDialog({ businessId, current, onClose, onSaved }: { businessId: n
 	const { busy, error, run } = useSubmit(onSaved)
 	const blocking = status === "suspended" || status === "cancelled"
 	return (
-		<Modal title="Change subscription status" onClose={busy ? () => {} : onClose}>
-			<SelectField
+		<Modal
+			title="Change subscription status"
+			onClose={busy ? () => {} : onClose}
+			foot={
+				<Actions
+					busy={busy}
+					danger={blocking}
+					label={blocking ? `Set to ${SUBSCRIPTION_STATUS[status].label.toLowerCase()}` : "Save"}
+					onClose={onClose}
+					onSave={() => {
+						setTouched(true)
+						if (reason.trim().length >= 5) run(() => platformApi.setSubscriptionStatus(businessId, { status, reason: reason.trim(), period_end: periodEnd || undefined }))
+					}}
+				/>
+			}
+		>
+			<KitSelectField
 				label="Status"
 				value={status}
-				onChange={(e) => setStatus(e.target.value as SubscriptionStatus)}
+				onChange={(v) => setStatus(v as SubscriptionStatus)}
 				options={(Object.keys(SUBSCRIPTION_STATUS) as SubscriptionStatus[]).map((s) => ({ value: s, label: SUBSCRIPTION_STATUS[s].label }))}
 			/>
-			<p className={blocking ? "field-error" : "muted small"}>{SUBSCRIPTION_STATUS[status].note}</p>
+			<div className={`sa-modal-note${blocking ? " danger" : ""}`}>{SUBSCRIPTION_STATUS[status].note}</div>
 			<TextField label="New end of the period (optional, for a renewal)" type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
-			<TextArea label="Reason" required rows={2} value={reason} onChange={(e) => setReason(e.target.value)} error={touched && reason.trim().length < 5 ? "Please give a reason (at least 5 characters)" : undefined} />
+			<ReasonBox value={reason} onChange={setReason} error={touched && reason.trim().length < 5 ? "Please give a reason (at least 5 characters)" : undefined} />
 			{error && <Alert kind="error">{error}</Alert>}
-			<Actions
-				busy={busy}
-				danger={blocking}
-				label={blocking ? `Set to ${SUBSCRIPTION_STATUS[status].label.toLowerCase()}` : "Save"}
-				onClose={onClose}
-				onSave={() => {
-					setTouched(true)
-					if (reason.trim().length >= 5) run(() => platformApi.setSubscriptionStatus(businessId, { status, reason: reason.trim(), period_end: periodEnd || undefined }))
-				}}
-			/>
 		</Modal>
 	)
 }
@@ -331,20 +357,25 @@ function ChargeDialog({ businessId, onClose, onSaved }: { businessId: number; on
 		due: due === "" ? "Choose the due date" : undefined,
 	}
 	return (
-		<Modal title="Add charge" onClose={busy ? () => {} : onClose}>
+		<Modal
+			title="Add charge"
+			onClose={busy ? () => {} : onClose}
+			foot={
+				<Actions
+					busy={busy}
+					label="Add charge"
+					onClose={onClose}
+					onSave={() => {
+						setTouched(true)
+						if (!problems.description && !problems.amount && !problems.due) run(() => platformApi.createCharge(businessId, { description: description.trim(), amount: amount.trim(), due_on: due }))
+					}}
+				/>
+			}
+		>
 			<TextField label="Description" required maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} error={touched ? problems.description : undefined} />
 			<TextField label="Amount" required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={touched ? problems.amount : undefined} />
 			<TextField label="Due on" required type="date" value={due} onChange={(e) => setDue(e.target.value)} error={touched ? problems.due : undefined} />
 			{error && <Alert kind="error">{error}</Alert>}
-			<Actions
-				busy={busy}
-				label="Add charge"
-				onClose={onClose}
-				onSave={() => {
-					setTouched(true)
-					if (!problems.description && !problems.amount && !problems.due) run(() => platformApi.createCharge(businessId, { description: description.trim(), amount: amount.trim(), due_on: due }))
-				}}
-			/>
 		</Modal>
 	)
 }
@@ -359,24 +390,29 @@ export function PaymentDialog({ businessId, charge, onClose, onSaved }: { busine
 	const { busy, error, run } = useSubmit(onSaved)
 	const amountProblem = !MONEY.test(amount.trim()) || Number(amount) <= 0 ? "Enter the amount received" : Number(amount) > remaining + 1e-9 ? `At most ${remaining.toFixed(2)}` : undefined
 	return (
-		<Modal title="Record a payment received" onClose={busy ? () => {} : onClose}>
-			<p className="muted small">
+		<Modal
+			title="Record a payment received"
+			onClose={busy ? () => {} : onClose}
+			foot={
+				<Actions
+					busy={busy}
+					label="Record payment"
+					onClose={onClose}
+					onSave={() => {
+						setTouched(true)
+						if (!amountProblem && paidOn) run(() => platformApi.recordPayment(businessId, charge.id, { amount: amount.trim(), paid_on: paidOn, mode, reference: reference.trim() }))
+					}}
+				/>
+			}
+		>
+			<p className="sa-modal-note">
 				For money already received for “{charge.description}” ({charge.currency} {remaining.toFixed(2)} still due). Nothing is charged to anyone. Do not enter card or account numbers.
 			</p>
 			<TextField label={`Amount (${charge.currency})`} required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={touched ? amountProblem : undefined} />
 			<TextField label="Received on" required type="date" value={paidOn} max={today()} onChange={(e) => setPaidOn(e.target.value)} />
-			<SelectField label="Received by" value={mode} onChange={(e) => setMode(e.target.value as BillingPayment["mode"])} options={PAYMENT_MODES} />
+			<KitSelectField label="Received by" value={mode} onChange={(v) => setMode(v as BillingPayment["mode"])} options={PAYMENT_MODES} />
 			<TextField label="Reference (optional)" maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} hint="For example the bank transfer reference" />
 			{error && <Alert kind="error">{error}</Alert>}
-			<Actions
-				busy={busy}
-				label="Record payment"
-				onClose={onClose}
-				onSave={() => {
-					setTouched(true)
-					if (!amountProblem && paidOn) run(() => platformApi.recordPayment(businessId, charge.id, { amount: amount.trim(), paid_on: paidOn, mode, reference: reference.trim() }))
-				}}
-			/>
 		</Modal>
 	)
 }

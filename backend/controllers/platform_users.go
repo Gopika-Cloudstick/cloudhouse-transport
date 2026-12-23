@@ -10,7 +10,6 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"cloudhouse-transport/auth"
 	"cloudhouse-transport/common"
@@ -30,7 +29,7 @@ type MemberRow struct {
 	LastLoginAt *time.Time `json:"last_login_at"`
 }
 
-// ListBusinessUsers lists the business's users: admins first, then staff, by name.
+// ListBusinessUsers lists the business's users (all Staff) by name.
 func ListBusinessUsers(c echo.Context) error {
 	business, found := loadBusiness(c)
 	if !found {
@@ -38,14 +37,15 @@ func ListBusinessUsers(c echo.Context) error {
 	}
 	rows := []MemberRow{}
 	err := businessMembers(config.DB, business.ID).Select(memberSelect + ", users.last_login_at AS last_login_at").
-		Order("CASE WHEN business_memberships.role = 'admin' THEN 0 ELSE 1 END, users.name ASC, users.id ASC").Scan(&rows).Error
+		Order("users.name ASC, users.id ASC").Scan(&rows).Error
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't list the users"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": rows})
 }
 
-// PlatformUserInput adds a user to a business from the console.
+// PlatformUserInput adds a staff member to a business from the console. Role is optional: Staff is the only business
+// role, so anything else is refused rather than quietly creating a different kind of account.
 type PlatformUserInput struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
@@ -53,11 +53,7 @@ type PlatformUserInput struct {
 	Role  string `json:"role"`
 }
 
-func validRole(role string) bool {
-	return role == auth.RoleAdmin || role == auth.RoleStaff
-}
-
-// CreateBusinessUser adds a Business Admin or Staff account to the business. The generated password is returned once.
+// CreateBusinessUser adds a staff account to the business. The generated password is returned once.
 func CreateBusinessUser(c echo.Context) error {
 	business, found := loadBusiness(c)
 	if !found {
@@ -79,8 +75,8 @@ func CreateBusinessUser(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Please enter a valid email address"})
 	case input.Phone != "" && !regexp.MustCompile(config.PhoneRegex).MatchString(input.Phone):
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Phone number must be exactly 10 digits"})
-	case !validRole(input.Role):
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Role must be admin or staff"})
+	case input.Role != "" && input.Role != auth.RoleStaff:
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Every business user is Staff"})
 	}
 	if emailTaken(input.Email, 0) {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with this email already exists"})
@@ -94,7 +90,7 @@ func CreateBusinessUser(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't add the user, please try again"})
 	}
 	active := true
-	user := models.User{Name: input.Name, Email: input.Email, Phone: input.Phone, PasswordHash: hash, Role: input.Role, IsActive: &active}
+	user := models.User{Name: input.Name, Email: input.Email, Phone: input.Phone, PasswordHash: hash, Role: auth.RoleStaff, IsActive: &active}
 	err = config.DB.Transaction(func(tx *gorm.DB) error {
 		if err := createMember(tx, business.ID, &user, nil); err != nil {
 			return err
@@ -132,7 +128,7 @@ func loadBusinessUser(c echo.Context) (models.Business, models.User, error) {
 }
 
 // SetBusinessUserStatus activates or deactivates a user's access to the business. A business always keeps one active
-// admin. Deactivating ends the user's open sessions at once.
+// staff member. Deactivating ends the user's open sessions at once.
 func SetBusinessUserStatus(c echo.Context) error {
 	business, user, failed := loadBusinessUser(c)
 	if failed != nil || user.ID == 0 {
@@ -157,8 +153,8 @@ func SetBusinessUserStatus(c echo.Context) error {
 			Before: echo.Map{"user_id": user.ID, "email": user.Email, "is_active": user.IsActive},
 			After:  echo.Map{"user_id": user.ID, "email": user.Email, "is_active": *input.IsActive}})
 	})
-	if errors.Is(err, errLastAdmin) {
-		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This is the business's last active admin. Add or activate another admin first"})
+	if errors.Is(err, errLastStaff) {
+		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This is the business's last active staff member. Add or activate another staff member first"})
 	}
 	if response, limited := planLimitResponse(c, err); limited {
 		return response
@@ -168,76 +164,6 @@ func SetBusinessUserStatus(c echo.Context) error {
 	}
 	user, _ = findMember(config.DB, business.ID, user.ID)
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "User updated", "data": user})
-}
-
-// errNoRoleChange: the user already has the role (another change got there first).
-var errNoRoleChange = errors.New("no role change")
-
-// SetBusinessUserRole makes a user an admin or staff of the business. The last active admin cannot become staff.
-// Changing the role ends the user's open sessions (their token carries the old role).
-func SetBusinessUserRole(c echo.Context) error {
-	business, user, failed := loadBusinessUser(c)
-	if failed != nil || user.ID == 0 {
-		return failed
-	}
-	var input struct {
-		Role string `json:"role"`
-	}
-	if err := c.Bind(&input); err != nil || !validRole(input.Role) {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Role must be admin or staff"})
-	}
-	if input.Role == user.Role {
-		return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "No change", "data": user})
-	}
-	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		var memberships []models.BusinessMembership
-		if err := tx.Scopes(ForBusiness(business.ID, "business_memberships")).Clauses(clause.Locking{Strength: "UPDATE"}).Find(&memberships).Error; err != nil {
-			return err
-		}
-		var current *models.BusinessMembership
-		for i := range memberships {
-			if memberships[i].UserID == user.ID {
-				current = &memberships[i]
-			}
-		}
-		if current == nil {
-			return gorm.ErrRecordNotFound
-		}
-		if current.Role == input.Role {
-			return errNoRoleChange
-		}
-		if current.Role == auth.RoleAdmin && current.IsActive {
-			count, err := activeAdmins(tx, business.ID)
-			if err != nil {
-				return err
-			}
-			if count <= 1 {
-				return errLastAdmin
-			}
-		}
-		if err := tx.Scopes(ForBusiness(business.ID, "business_memberships")).Model(&models.BusinessMembership{}).
-			Where("user_id = ?", user.ID).Update("role", input.Role).Error; err != nil {
-			return err
-		}
-		// compatibility: users.role follows the membership
-		if err := tx.Model(&models.User{}).Where("id = ?", user.ID).Update("role", input.Role).Error; err != nil { // scope: user found in this business above
-			return err
-		}
-		return WriteAudit(tx, c, AuditEntry{Action: AuditUserRole, Business: &business,
-			Before: echo.Map{"user_id": user.ID, "email": user.Email, "role": user.Role},
-			After:  echo.Map{"user_id": user.ID, "email": user.Email, "role": input.Role}})
-	})
-	if errors.Is(err, errLastAdmin) {
-		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This is the business's last active admin. Make another user admin first"})
-	}
-	if errors.Is(err, errNoRoleChange) {
-		return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "No change", "data": user})
-	}
-	if err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't change the role, please try again"})
-	}
-	user, _ = findMember(config.DB, business.ID, user.ID)
-	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Role changed", "data": user})
 }
 
 // ResetBusinessUserPassword gives the user a new generated password, returned once, and ends their open sessions.

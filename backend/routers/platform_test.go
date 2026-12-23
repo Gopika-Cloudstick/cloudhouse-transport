@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"cloudhouse-transport/auth"
 	"cloudhouse-transport/config"
 	"cloudhouse-transport/models"
 )
@@ -27,7 +28,8 @@ func platformLogin(t *testing.T) string {
 	return data(res)["token"].(string)
 }
 
-// provision creates a business through the console API and returns its id, admin id, admin email and password.
+// provision creates a business through the console API and returns its id and its first staff member's id, email and
+// password.
 func provision(t *testing.T, token string, overrides map[string]interface{}) (uint, uint, string, string) {
 	t.Helper()
 	stamp := time.Now().UnixNano()
@@ -35,7 +37,7 @@ func provision(t *testing.T, token string, overrides map[string]interface{}) (ui
 	body := map[string]interface{}{
 		"name": fmt.Sprintf("Console Test %d", stamp), "code": fmt.Sprintf("console-%d", stamp), "contact_email": "office@example.com",
 		"country": "AE", "currency": "AED", "timezone": "Asia/Dubai",
-		"admin": map[string]string{"name": "Owner", "email": email, "phone": "0501112222"},
+		"staff": map[string]string{"name": "Owner", "email": email, "phone": "0501112222"},
 	}
 	for key, value := range overrides {
 		body[key] = value
@@ -45,8 +47,8 @@ func provision(t *testing.T, token string, overrides map[string]interface{}) (ui
 		t.Fatalf("provision: %d %v", res.Status, res.Body)
 	}
 	business := data(res)["business"].(map[string]interface{})
-	admin := data(res)["admin"].(map[string]interface{})
-	return uint(business["id"].(float64)), uint(admin["id"].(float64)), email, data(res)["password"].(string)
+	first := data(res)["staff"].(map[string]interface{})
+	return uint(business["id"].(float64)), uint(first["id"].(float64)), email, data(res)["password"].(string)
 }
 
 func appLogin(t *testing.T, email, password string) (result, string) {
@@ -138,7 +140,7 @@ func TestProvisionBusiness(t *testing.T) {
 	}
 	var membership models.BusinessMembership
 	config.DB.Where("user_id = ?", adminID).First(&membership)
-	if membership.BusinessID != businessID || membership.Role != "admin" || !membership.IsActive {
+	if membership.BusinessID != businessID || membership.Role != auth.RoleStaff || !membership.IsActive {
 		t.Errorf("membership: %+v", membership)
 	}
 	if actions := auditActions(t, businessID); len(actions) != 1 || actions[0] != "business.create" {
@@ -161,22 +163,22 @@ func TestProvisionBusiness(t *testing.T) {
 	// conflicts and bad input save nothing
 	before := countAll(t)
 	dupCode := call(t, "POST", platform+"/businesses", token, map[string]interface{}{"name": "Dup", "code": business.Code,
-		"admin": map[string]string{"name": "X", "email": unique("dup")}})
+		"staff": map[string]string{"name": "X", "email": unique("dup")}})
 	if dupCode.Status != http.StatusConflict {
 		t.Errorf("duplicate code: %d %v", dupCode.Status, dupCode.Body)
 	}
 	freshCode := fmt.Sprintf("never-%d", time.Now().UnixNano())
 	dupEmail := call(t, "POST", platform+"/businesses", token, map[string]interface{}{"name": "Dup", "code": freshCode,
-		"admin": map[string]string{"name": "X", "email": email}})
+		"staff": map[string]string{"name": "X", "email": email}})
 	if dupEmail.Status != http.StatusConflict {
 		t.Errorf("duplicate admin email: %d %v", dupEmail.Status, dupEmail.Body)
 	}
 	for label, body := range map[string]map[string]interface{}{
-		"currency": {"name": "Bad", "currency": "XYZ", "admin": map[string]string{"name": "X", "email": unique("bad")}},
-		"timezone": {"name": "Bad", "timezone": "Mars/Base", "admin": map[string]string{"name": "X", "email": unique("bad")}},
-		"code":     {"name": "Bad", "code": "Bad Code!", "admin": map[string]string{"name": "X", "email": unique("bad")}},
-		"admin":    {"name": "Bad", "admin": map[string]string{"name": "", "email": ""}},
-		"name":     {"name": " ", "admin": map[string]string{"name": "X", "email": unique("bad")}},
+		"currency": {"name": "Bad", "currency": "XYZ", "staff": map[string]string{"name": "X", "email": unique("bad")}},
+		"timezone": {"name": "Bad", "timezone": "Mars/Base", "staff": map[string]string{"name": "X", "email": unique("bad")}},
+		"code":     {"name": "Bad", "code": "Bad Code!", "staff": map[string]string{"name": "X", "email": unique("bad")}},
+		"staff":    {"name": "Bad", "staff": map[string]string{"name": "", "email": ""}},
+		"name":     {"name": " ", "staff": map[string]string{"name": "X", "email": unique("bad")}},
 	} {
 		if res := call(t, "POST", platform+"/businesses", token, body); res.Status != http.StatusBadRequest {
 			t.Errorf("bad %s: %d %v", label, res.Status, res.Body)
@@ -190,7 +192,7 @@ func TestProvisionBusiness(t *testing.T) {
 	config.DB.Exec(`CREATE OR REPLACE FUNCTION test_fail_settings() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'test failure'; END $$ LANGUAGE plpgsql`)
 	config.DB.Exec(`CREATE TRIGGER test_fail_settings BEFORE INSERT ON settings FOR EACH ROW EXECUTE FUNCTION test_fail_settings()`)
 	failing := call(t, "POST", platform+"/businesses", token, map[string]interface{}{"name": "Half", "code": freshCode,
-		"admin": map[string]string{"name": "X", "email": unique("half")}})
+		"staff": map[string]string{"name": "X", "email": unique("half")}})
 	config.DB.Exec(`DROP TRIGGER IF EXISTS test_fail_settings ON settings`)
 	config.DB.Exec(`DROP FUNCTION IF EXISTS test_fail_settings()`)
 	if failing.Status != http.StatusBadRequest {
@@ -301,18 +303,18 @@ func TestPlatformUserManagement(t *testing.T) {
 	users := platform + "/businesses/" + strconv.Itoa(int(businessID)) + "/users"
 	owner := users + "/" + strconv.Itoa(int(ownerID))
 
-	// the only admin can be neither deactivated nor made staff
+	// the only staff member cannot be deactivated (nobody could sign in), and roles cannot be changed: there is one
 	if res := call(t, "PATCH", owner+"/status", token, map[string]interface{}{"is_active": false, "reason": "Left company"}); res.Status != http.StatusConflict {
-		t.Errorf("deactivate last admin: %d %v", res.Status, res.Body)
+		t.Errorf("deactivate last staff member: %d %v", res.Status, res.Body)
 	}
-	if res := call(t, "PATCH", owner+"/role", token, map[string]string{"role": "mechanic"}); res.Status != http.StatusConflict {
-		t.Errorf("demote last admin: %d %v", res.Status, res.Body)
+	if res := call(t, "PATCH", owner+"/role", token, map[string]string{"role": "admin"}); res.Status != http.StatusNotFound && res.Status != http.StatusMethodNotAllowed {
+		t.Errorf("the role route is gone: %d %v", res.Status, res.Body)
 	}
 
-	// add a second admin and a staff member
-	res := call(t, "POST", users, token, map[string]string{"name": "Second Admin", "email": unique("second"), "role": "admin"})
-	if res.Status != 200 {
-		t.Fatalf("add admin: %d %v", res.Status, res.Body)
+	// add staff: without a role, or with the staff role; an admin (or any other role) is refused and nothing is created
+	res := call(t, "POST", users, token, map[string]string{"name": "Second Staff", "email": unique("second")})
+	if res.Status != 200 || data(res)["user"].(map[string]interface{})["role"] != auth.RoleStaff {
+		t.Fatalf("add staff without a role: %d %v", res.Status, res.Body)
 	}
 	staffEmail := unique("console-staff")
 	res = call(t, "POST", users, token, map[string]string{"name": "Console Staff", "email": staffEmail, "role": "mechanic", "phone": "0503334444"})
@@ -324,12 +326,31 @@ func TestPlatformUserManagement(t *testing.T) {
 	if res := call(t, "POST", users, token, map[string]string{"name": "Dup", "email": strings.ToUpper(staffEmail), "role": "mechanic"}); res.Status != http.StatusConflict {
 		t.Errorf("duplicate email: %d", res.Status)
 	}
-	if res := call(t, "POST", users, token, map[string]string{"name": "Bad", "email": unique("bad"), "role": "owner"}); res.Status != http.StatusBadRequest {
-		t.Errorf("unknown role: %d", res.Status)
+	for _, role := range []string{"admin", "owner"} {
+		adminEmail := unique("refused-" + role)
+		if res := call(t, "POST", users, token, map[string]string{"name": "Bad", "email": adminEmail, "role": role}); res.Status != http.StatusBadRequest {
+			t.Errorf("role %s: %d", role, res.Status)
+		}
+		var made int64
+		config.DB.Raw("SELECT count(*) FROM users WHERE email = ?", adminEmail).Scan(&made)
+		if made != 0 {
+			t.Errorf("a refused %s account was created", role)
+		}
 	}
 	list := call(t, "GET", users, token, nil)
-	if rows, _ := list.Body["data"].([]interface{}); len(rows) != 3 || rows[0].(map[string]interface{})["role"] != "admin" {
+	rows, _ := list.Body["data"].([]interface{})
+	if len(rows) != 3 {
 		t.Errorf("user list: %v", list.Body)
+	}
+	for _, row := range rows {
+		if row.(map[string]interface{})["role"] != auth.RoleStaff {
+			t.Errorf("every user is staff: %v", row)
+		}
+	}
+	var admins int64
+	config.DB.Raw("SELECT count(*) FROM business_memberships WHERE business_id = ? AND role <> ?", businessID, auth.RoleStaff).Scan(&admins)
+	if admins != 0 {
+		t.Errorf("%d memberships are not staff", admins)
 	}
 
 	// now the owner can be deactivated; their open session stops
@@ -367,13 +388,11 @@ func TestPlatformUserManagement(t *testing.T) {
 		t.Errorf("new password: %d", res.Status)
 	}
 
-	// promote staff to admin; the role is in the session
-	if res := call(t, "PATCH", users+"/"+staffID+"/role", token, map[string]string{"role": "admin"}); res.Status != 200 {
-		t.Errorf("promote: %d %v", res.Status, res.Body)
-	}
-	_, promotedToken := appLogin(t, staffEmail, newPassword)
-	if session := data(call(t, "GET", "/api/v1/users/"+staffID+"/session", promotedToken, nil)); session["role"] != "admin" {
-		t.Errorf("promoted session: %v", session)
+	// the session says Staff, with every permission
+	_, freshToken := appLogin(t, staffEmail, newPassword)
+	session := data(call(t, "GET", "/api/v1/users/"+staffID+"/session", freshToken, nil))
+	if session["role"] != auth.RoleStaff || len(session["permissions"].([]interface{})) == 0 {
+		t.Errorf("staff session: %v", session)
 	}
 
 	// a user of another business is not found through this business
@@ -383,7 +402,7 @@ func TestPlatformUserManagement(t *testing.T) {
 		t.Errorf("other business's user: %d", res.Status)
 	}
 	actions := strings.Join(auditActions(t, businessID), ",")
-	for _, want := range []string{"user.create", "user.status", "user.password_reset", "user.role"} {
+	for _, want := range []string{"user.create", "user.status", "user.password_reset"} {
 		if !strings.Contains(actions, want) {
 			t.Errorf("audit is missing %s: %s", want, actions)
 		}

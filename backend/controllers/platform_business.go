@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v4"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -22,6 +23,16 @@ type BusinessRow struct {
 	UserCount    int64      `json:"user_count"`
 	InvoiceCount int64      `json:"invoice_count"`
 	LastLoginAt  *time.Time `json:"last_login_at"`
+	// The business's plan and the end of its current period, from the billing pack ("" / nil when it has none).
+	PlanName      string     `json:"plan_name"`
+	PlanPeriodEnd *time.Time `json:"plan_period_end"`
+	// The subscription's price, for the list's Plan column ("AED 99.00 / month"), as POS shows the plan's price there.
+	PlanPrice    decimal.Decimal `json:"plan_price"`
+	PlanCurrency string          `json:"plan_currency"`
+	PlanCycle    string          `json:"plan_cycle"`
+	// What is still owed on due charges (the POS list's "… due" chip), in the charges' currency.
+	BalanceDue      decimal.Decimal `json:"balance_due"`
+	BalanceCurrency string          `json:"balance_currency"`
 }
 
 // loadBusiness reads the business named by :id (without its logo).
@@ -42,12 +53,21 @@ func businessNotFound(c echo.Context) error {
 const businessListSelect = `businesses.id, businesses.name, businesses.code, businesses.status, businesses.status_reason,
 	businesses.status_changed_at, businesses.contact_name, businesses.contact_email, businesses.contact_phone, businesses.address,
 	businesses.country, businesses.currency, businesses.timezone, businesses.logo_updated_at, businesses.deletion_requested_at,
-	businesses.purge_after, businesses.created_at, businesses.updated_at,
+	businesses.purge_after, businesses.access_mode, businesses.demo_expires_at, businesses.created_at, businesses.updated_at,
+	(SELECT p.name FROM business_subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.business_id = businesses.id) AS plan_name,
+	(SELECT s.period_end FROM business_subscriptions s WHERE s.business_id = businesses.id) AS plan_period_end,
+	COALESCE((SELECT s.price FROM business_subscriptions s WHERE s.business_id = businesses.id), 0) AS plan_price,
+	COALESCE((SELECT s.currency FROM business_subscriptions s WHERE s.business_id = businesses.id), '') AS plan_currency,
+	COALESCE((SELECT s.cycle FROM business_subscriptions s WHERE s.business_id = businesses.id), '') AS plan_cycle,
+	(SELECT COALESCE(SUM(c.amount - COALESCE((SELECT SUM(p.amount) FROM business_payments p WHERE p.business_id = c.business_id AND p.charge_id = c.id), 0)), 0)
+		FROM business_charges c WHERE c.business_id = businesses.id AND c.status = 'due') AS balance_due,
+	(SELECT COALESCE(min(c.currency), '') FROM business_charges c WHERE c.business_id = businesses.id AND c.status = 'due') AS balance_currency,
 	(SELECT count(*) FROM business_memberships m WHERE m.business_id = businesses.id AND m.is_active) AS user_count,
 	(SELECT count(*) FROM invoices i WHERE i.business_id = businesses.id) AS invoice_count,
 	(SELECT max(u.last_login_at) FROM users u JOIN business_memberships m ON m.user_id = u.id WHERE m.business_id = businesses.id) AS last_login_at`
 
 // ListBusinesses lists businesses. By default archived ones are left out; status=archived or status=all shows them.
+// mode=production or mode=demo lists one tab; the answer always counts both tabs (with the same status and search).
 func ListBusinesses(c echo.Context) error {
 	page, limit := PageParams(c.QueryParam("page"), c.QueryParam("limit"))
 	if page < 1 || limit < 1 {
@@ -70,6 +90,16 @@ func ListBusinesses(c echo.Context) error {
 		query = query.Where("(businesses.name ILIKE ? OR businesses.code ILIKE ? OR businesses.contact_email ILIKE ? OR businesses.contact_name ILIKE ?)",
 			pattern, pattern, pattern, pattern)
 	}
+	var production, demo int64
+	query.Session(&gorm.Session{}).Where("businesses.access_mode = ?", models.AccessProduction).Count(&production)
+	query.Session(&gorm.Session{}).Where("businesses.access_mode = ?", models.AccessDemo).Count(&demo)
+	switch mode := c.QueryParam("mode"); mode {
+	case "":
+	case models.AccessProduction, models.AccessDemo:
+		query = query.Where("businesses.access_mode = ?", mode)
+	default:
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Unknown mode"})
+	}
 	var total int64
 	query.Count(&total)
 	rows := []BusinessRow{}
@@ -80,6 +110,7 @@ func ListBusinesses(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": echo.Map{
 		"page": page, "limit": limit, "total": total, "total_pages": TotalPages(total, limit), "rows": rows,
+		"counts": echo.Map{models.AccessProduction: production, models.AccessDemo: demo},
 	}})
 }
 
@@ -87,7 +118,6 @@ func ListBusinesses(c echo.Context) error {
 type BusinessStats struct {
 	Users         int64      `json:"users"`
 	ActiveUsers   int64      `json:"active_users"`
-	Admins        int64      `json:"admins"`
 	Customers     int64      `json:"customers"`
 	Invoices      int64      `json:"invoices"`
 	Expenses      int64      `json:"expenses"`
@@ -99,7 +129,6 @@ func businessStats(businessID uint) BusinessStats {
 	var stats BusinessStats
 	config.DB.Scopes(ForBusiness(businessID, "business_memberships")).Model(&models.BusinessMembership{}).Count(&stats.Users)
 	config.DB.Scopes(ForBusiness(businessID, "business_memberships")).Model(&models.BusinessMembership{}).Where("is_active").Count(&stats.ActiveUsers)
-	stats.Admins, _ = activeAdmins(config.DB, businessID)
 	config.DB.Scopes(ForBusiness(businessID, "customers")).Model(&models.Customer{}).Count(&stats.Customers)
 	config.DB.Scopes(ForBusiness(businessID, "invoices")).Model(&models.Invoice{}).Count(&stats.Invoices)
 	config.DB.Scopes(ForBusiness(businessID, "expenses")).Model(&models.Expense{}).Count(&stats.Expenses)
@@ -122,7 +151,7 @@ func GetBusiness(c echo.Context) error {
 	}})
 }
 
-// CreateBusiness provisions a new business with its first Business Admin. The admin's password is returned once.
+// CreateBusiness provisions a new business with its first staff member, whose password is returned once.
 func CreateBusiness(c echo.Context) error {
 	var input ProvisionInput
 	if err := c.Bind(&input); err != nil {
@@ -135,17 +164,20 @@ func CreateBusiness(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
 	result, err := provisionBusiness(c, input)
+	var billingProblem errBilling
 	switch {
+	case errors.As(err, &billingProblem):
+		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": billingProblem.message})
 	case errors.Is(err, errCodeTaken):
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A business with the code " + input.Code + " already exists"})
 	case errors.Is(err, errEmailTaken):
-		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with the email " + input.Admin.Email + " already exists"})
+		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with the email " + input.Staff.Email + " already exists"})
 	case err != nil:
 		if codeTaken(input.Code) {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A business with the code " + input.Code + " already exists"})
 		}
-		if emailTaken(input.Admin.Email, 0) {
-			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with the email " + input.Admin.Email + " already exists"})
+		if emailTaken(input.Staff.Email, 0) {
+			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with the email " + input.Staff.Email + " already exists"})
 		}
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't create the business, nothing was saved. Please try again"})
 	}

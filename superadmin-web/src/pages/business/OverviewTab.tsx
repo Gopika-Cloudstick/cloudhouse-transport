@@ -1,32 +1,35 @@
-import { useState, type FormEvent } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import type { ReactNode } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
-import type { Business, BusinessDetail, BusinessStatus } from "../../api/types"
+import { toast } from "../../ui/toast"
+import type { Business, BusinessDetail, BusinessStatus, Subscription } from "../../api/types"
+import { GrantChips } from "../../kit/components/GrantChips"
 import { Stat } from "../../kit/components/Stat"
-import { Alert } from "../../ui/Feedback"
-import { Button, TextArea, TextField } from "../../ui/Form"
 import { ConfirmWithReason } from "../../ui/Dialogs"
-import { formatDateTime } from "../../ui/Status"
-import { COUNTRY, EMAIL } from "../validation"
+import { formatDate } from "../../ui/Status"
+import { useSession } from "../../auth/session"
+import { SubscriptionPill } from "../billing/BillingTab"
 
 export type LifecycleAction = "suspend" | "reactivate" | "archive" | "restore"
 
-export const LIFECYCLE: Record<LifecycleAction, { title: string; label: string; message: string; danger: boolean }> = {
+export const LIFECYCLE: Record<LifecycleAction, { title: string; label: string; done: string; message: string; danger: boolean }> = {
 	suspend: {
 		title: "Suspend business",
 		label: "Suspend",
+		done: "suspended",
 		message: "Its users are signed out at once and cannot sign in until the business is reactivated. No data is changed.",
 		danger: true,
 	},
-	reactivate: { title: "Reactivate business", label: "Reactivate", message: "Its users can sign in again.", danger: false },
+	reactivate: { title: "Reactivate business", label: "Reactivate", done: "reactivated", message: "Its users can sign in again.", danger: false },
 	archive: {
 		title: "Archive business",
 		label: "Archive",
+		done: "archived",
 		message: "Use this when the business has stopped using CloudHouse. Its users cannot sign in and it is hidden from the default list. Nothing is deleted, and it can be restored.",
 		danger: true,
 	},
-	restore: { title: "Restore business", label: "Restore", message: "The business becomes active again and its users can sign in.", danger: false },
+	restore: { title: "Restore business", label: "Restore", done: "restored", message: "The business becomes active again and its users can sign in.", danger: false },
 }
 
 /** The lifecycle changes open to a business in its status. Suspending or archiving never deletes data. */
@@ -34,18 +37,15 @@ export function lifecycleActions(status: BusinessStatus): LifecycleAction[] {
 	return status === "active" ? ["suspend", "archive"] : status === "suspended" ? ["reactivate", "archive"] : ["restore"]
 }
 
-/** Asks for the reason, then suspends, reactivates, archives or restores the business. */
-export function LifecycleDialog({ business, action, onClose, onDone }: { business: Business; action: LifecycleAction; onClose: () => void; onDone: (message: string) => void }) {
+/** Asks for the reason, then suspends, reactivates, archives or restores the business. Laid out like the POS console's
+ * business action dialog: "Suspend business — name", its note, the reason, and the action named on the button. */
+export function LifecycleDialog({ business, action, onClose, onDone }: { business: Business; action: LifecycleAction; onClose: () => void; onDone: () => void }) {
 	const queryClient = useQueryClient()
 	return (
 		<ConfirmWithReason
-			title={LIFECYCLE[action].title}
-			message={
-				<>
-					<strong>{business.name}</strong>: {LIFECYCLE[action].message}
-				</>
-			}
-			confirmLabel={LIFECYCLE[action].label}
+			title={`${LIFECYCLE[action].title} — ${business.name}`}
+			message={LIFECYCLE[action].message}
+			confirmLabel={LIFECYCLE[action].title}
 			danger={LIFECYCLE[action].danger}
 			onClose={onClose}
 			onConfirm={async (reason) => {
@@ -58,120 +58,140 @@ export function LifecycleDialog({ business, action, onClose, onDone }: { busines
 				queryClient.invalidateQueries({ queryKey: ["businesses"] })
 				queryClient.invalidateQueries({ queryKey: ["dashboard"] })
 				queryClient.invalidateQueries({ queryKey: ["audit"] })
-				onDone(`${LIFECYCLE[action].label}: done`)
+				toast.success(`${business.name}: ${LIFECYCLE[action].done}`)
+				onDone()
 			}}
 		/>
 	)
 }
 
-export function OverviewTab({ detail, notice, onNotice }: { detail: BusinessDetail; notice?: string; onNotice?: (message: string) => void }) {
-	const { business, stats } = detail
-	const queryClient = useQueryClient()
-	const [saved, setSaved] = useState("")
-	const done = notice || saved
+/** Where each "Change" link on the overview leads: a wizard step, one of the business page's dialogs, or its Users tab. */
+export type OverviewChange = "profile" | "modules" | "settings" | "logo" | "billing" | "users"
+
+const Change = ({ onClick, label = "Change" }: { onClick: () => void; label?: string }) => (
+	<>
+		{" "}
+		<button type="button" className="sa-link-btn" onClick={onClick}>
+			{label}
+		</button>
+	</>
+)
+
+const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+	<>
+		<dt>{label}</dt>
+		<dd>{children}</dd>
+	</>
+)
+
+const priceOf = (sub: Subscription) => `${sub.currency} ${sub.price.toFixed(2)} / ${sub.cycle === "yearly" ? "year" : "month"}`
+const isPast = (date: string | null | undefined) => !!date && new Date(date) < new Date()
+
+/** One business at a glance, laid out as the POS console's Overview: three stat cards (Seats in use, Staff logins,
+ * Renews / expires), then Current plan and Business details side by side. Where POS lists its sub-shops, Transport
+ * shows the invoice and tax settings each business prints with. Every value is read-only; its "Change" link opens
+ * what edits it. */
+export function OverviewTab({ detail, onChange }: { detail: BusinessDetail; onChange: (what: OverviewChange) => void }) {
+	const { business, stats, settings, modules } = detail
+	const open = business.status !== "archived"
+	const { features } = useSession()
+	const billing = useQuery({ queryKey: ["billing", business.id], queryFn: () => platformApi.billing(business.id), enabled: features.billing })
+	const members = useQuery({ queryKey: ["users", business.id], queryFn: () => platformApi.users(business.id) })
+	const sub = features.billing ? billing.data?.subscription ?? null : null
+	const limit = features.billing ? billing.data?.plan?.max_staff ?? null : null
+	const full = limit != null && stats.active_users >= limit
+	const expired = isPast(sub?.period_end)
+	// the account the business was created with: its earliest active staff member (POS shows its shop admin here)
+	const first = (members.data ?? []).filter((m) => m.is_active).sort((a, b) => a.id - b.id)[0]
 	return (
 		<>
-			{done && (
-				<Alert
-					kind="success"
-					onClose={() => {
-						setSaved("")
-						onNotice?.("")
-					}}
-				>
-					{done}
-				</Alert>
-			)}
-			{business.status !== "active" && (
-				<Alert kind="warning">
-					This business is {business.status}
-					{business.status_reason ? `: ${business.status_reason}` : ""}. Its users cannot sign in.
-				</Alert>
-			)}
 			<section className="sa-cards sa-detail-stats">
-				<Stat label="Users" value={`${stats.active_users} active`} sub={`${stats.users} in total · ${stats.admins} admin${stats.admins === 1 ? "" : "s"}`} />
-				<Stat label="Customers" value={stats.customers} />
-				<Stat label="Invoices" value={stats.invoices} sub={`Last: ${formatDateTime(stats.last_invoice_at)}`} />
-				<Stat label="Last sign-in" value={formatDateTime(stats.last_login_at)} sub={`${stats.expenses} expenses`} />
-			</section>
-			<div className="sa-detail-grid">
-				<DetailsForm
-					detail={detail}
-					onSaved={() => {
-						setSaved("Business details saved")
-						queryClient.invalidateQueries({ queryKey: ["business", business.id] })
-						queryClient.invalidateQueries({ queryKey: ["businesses"] })
-						queryClient.invalidateQueries({ queryKey: ["dashboard"] })
-						queryClient.invalidateQueries({ queryKey: ["audit"] })
-					}}
+				<Stat
+					label="Seats in use"
+					value={limit != null ? `${stats.active_users} / ${limit}` : stats.active_users}
+					sub={limit == null ? "No user limit" : full ? "All seats taken" : `${Math.max(limit - stats.active_users, 0)} free`}
+					tone={full ? "amber" : "violet"}
 				/>
+				<Stat label="Staff logins" value={stats.active_users} />
+				<Stat label="Renews / expires" value={sub?.period_end ? formatDate(sub.period_end) : "—"} sub={expired ? "Expired" : sub?.period_end ? "next renewal" : "Not billed"} tone={expired ? "amber" : "violet"} />
+			</section>
+
+			<div className="sa-detail-grid">
 				<section className="sa-panel">
-					<h3>Status</h3>
+					<h3>Current plan</h3>
+					{billing.isError ? (
+						<p className="sa-error">{errorMessage(billing.error)}</p>
+					) : (
+						<dl className="sa-kv">
+							<Row label="Plan">
+								{features.billing && billing.isPending ? "…" : billing.data?.plan?.name ?? "No plan · Not billed"}
+								{features.billing && open && <Change onClick={() => onChange("billing")} />}
+							</Row>
+							<Row label="Price">{sub ? priceOf(sub) : "Not billed"}</Row>
+							<Row label="Renews / expires">
+								<span style={{ color: expired ? "var(--sa-red)" : undefined }}>
+									{sub?.period_end ? formatDate(sub.period_end) : "—"}
+									{expired && " (expired)"}
+								</span>
+								{sub && sub.status !== "active" && (
+									<>
+										{" "}
+										<SubscriptionPill status={sub.status} />
+									</>
+								)}
+								{sub && open && <Change onClick={() => onChange("billing")} />}
+							</Row>
+							<Row label="Seats">
+								{`${stats.active_users} staff in use${limit != null ? ` of ${limit}` : ""}`}
+								{open && <Change onClick={() => onChange("users")} label="Manage" />}
+							</Row>
+						</dl>
+					)}
+				</section>
+
+				<section className="sa-panel">
+					<h3>Business details</h3>
 					<dl className="sa-kv">
-						<dt>Status</dt>
-						<dd>
-							<span className={`sa-chip ${business.status}`}>{business.status}</span>
-						</dd>
-						<dt>Changed</dt>
-						<dd>{formatDateTime(business.status_changed_at)}</dd>
-						<dt>Reason</dt>
-						<dd>{business.status_reason || "—"}</dd>
-						<dt>Currency</dt>
-						<dd>{business.currency}</dd>
-						<dt>Time zone</dt>
-						<dd>{business.timezone}</dd>
-						<dt>Created</dt>
-						<dd>{formatDateTime(business.created_at)}</dd>
+						<Row label="Legal name">{business.name}</Row>
+						<Row label="First staff login">
+							{members.isPending ? "…" : first?.email ?? "—"}
+							{open && <Change onClick={() => onChange("users")} />}
+						</Row>
+						<Row label="Contact">{business.contact_name || "—"}</Row>
+						<Row label="Phone">{business.contact_phone || "—"}</Row>
+						<Row label="Email">{business.contact_email || "—"}</Row>
+						<Row label="Country">{business.country || "—"}</Row>
+						<Row label="Currency · time zone">
+							{business.currency} · {business.timezone}
+						</Row>
+						<Row label="Address">{business.address || "—"}</Row>
+						<Row label="Logo">
+							{business.logo_updated_at ? `Set ${formatDate(business.logo_updated_at)}` : "Not set"}
+							{open && <Change onClick={() => onChange("logo")} />}
+						</Row>
+						<Row label="Modules">
+							<GrantChips values={modules.filter((m) => m.enabled && !m.core).map((m) => m.key)} label={(key) => modules.find((m) => m.key === key)?.name ?? key} emptyLabel="Core only" />
+							{open && <Change onClick={() => onChange("modules")} />}
+						</Row>
+						<Row label="Created">{formatDate(business.created_at)}</Row>
 					</dl>
-					<p className="sa-hint" style={{ marginTop: 12 }}>
-						Suspend, reactivate, archive or restore from <strong>Actions</strong> above. None of them deletes data, and each can be undone.
-					</p>
 				</section>
 			</div>
-		</>
-	)
-}
 
-function DetailsForm({ detail, onSaved }: { detail: BusinessDetail; onSaved: () => void }) {
-	const b = detail.business
-	const [form, setForm] = useState({
-		name: b.name,
-		contact_name: b.contact_name,
-		contact_email: b.contact_email,
-		contact_phone: b.contact_phone,
-		address: b.address,
-		country: b.country,
-	})
-	const [errors, setErrors] = useState<Record<string, string>>({})
-	const save = useMutation({ mutationFn: () => platformApi.updateBusiness(b.id, form), onSuccess: onSaved })
-	const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }))
-	const submit = (event: FormEvent) => {
-		event.preventDefault()
-		const e: Record<string, string> = {}
-		if (!form.name.trim()) e.name = "Business name is mandatory"
-		if (!COUNTRY.test(form.country)) e.country = "Two-letter country code"
-		if (form.contact_email && !EMAIL.test(form.contact_email.trim())) e.contact_email = "Enter a valid email"
-		setErrors(e)
-		if (Object.keys(e).length === 0) save.mutate()
-	}
-	return (
-		<form className="sa-panel" onSubmit={submit} noValidate>
-			<h3>Business details</h3>
-			{save.isError && <Alert kind="error">{errorMessage(save.error)}</Alert>}
-			<TextField label="Business name" required value={form.name} onChange={(e) => set("name", e.target.value)} error={errors.name} />
-			<TextField label="Code" value={b.code} disabled hint="The code cannot be changed." />
-			<div className="sa-grid-2">
-				<TextField label="Contact person" value={form.contact_name} onChange={(e) => set("contact_name", e.target.value)} />
-				<TextField label="Country" maxLength={2} value={form.country} onChange={(e) => set("country", e.target.value.toUpperCase())} error={errors.country} />
-			</div>
-			<div className="sa-grid-2">
-				<TextField label="Contact email" type="email" value={form.contact_email} onChange={(e) => set("contact_email", e.target.value)} error={errors.contact_email} />
-				<TextField label="Contact phone" value={form.contact_phone} onChange={(e) => set("contact_phone", e.target.value)} />
-			</div>
-			<TextArea label="Address" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} />
-			<Button type="submit" busy={save.isPending}>
-				Save details
-			</Button>
-		</form>
+			<section className="sa-panel">
+				<h3>
+					Invoice &amp; tax
+					{open && <Change onClick={() => onChange("settings")} label="Change" />}
+				</h3>
+				<dl className="sa-kv sa-kv-full">
+					<Row label="Next invoice">{settings.invoice_number_preview || "—"}</Row>
+					<Row label="Name on invoices">{settings.company_name || "—"}</Row>
+					<Row label={settings.tax_id_label || "Tax number"}>{settings.company_trn || "—"}</Row>
+					<Row label="Tax name">{settings.tax_label || "—"}</Row>
+					<Row label="Payment terms">{settings.default_payment_terms || "—"}</Row>
+					<Row label="Bank">{[settings.bank_name, settings.bank_account_no, settings.bank_iban].filter(Boolean).join(" · ") || "—"}</Row>
+				</dl>
+			</section>
+		</>
 	)
 }

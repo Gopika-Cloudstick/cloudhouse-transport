@@ -15,7 +15,7 @@ import (
 	"cloudhouse-transport/models"
 )
 
-// RoleMechanic is the stored role of staff accounts (shown as "Staff" in the app).
+// RoleMechanic is the stored role of staff accounts (shown as "Staff" in the app), the only business role.
 const RoleMechanic = auth.RoleStaff
 
 // StaffInput has no password: the server generates one when the staff member is added (see ResetStaffPassword for changing it).
@@ -55,7 +55,8 @@ func cleanStaffInput(input *StaffInput) string {
 	return ""
 }
 
-// findStaff loads a staff account of the signed-in user's business. Admins and other businesses' users are not found.
+// findStaff loads a staff account of the signed-in user's business. Other businesses' users are not found. Everyone in
+// the business is Staff; the routes that use it refuse acting on your own account where that could lock you out.
 func findStaff(c echo.Context) (models.User, bool) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
@@ -64,12 +65,10 @@ func findStaff(c echo.Context) (models.User, bool) {
 	return findMember(config.DB, businessOf(c), uint(id), RoleMechanic)
 }
 
-// ListStaff lists everyone who works in the app: the admin first, then the staff by name. The admin is only shown here;
-// the update, reset-password and delete routes accept staff accounts only (findStaff).
+// ListStaff lists everyone who works in the business, by name. All of them are Staff.
 func ListStaff(c echo.Context) error {
 	staff := []models.User{}
-	if err := businessMembers(config.DB, businessOf(c)).
-		Order("CASE WHEN business_memberships.role = 'admin' THEN 0 ELSE 1 END, users.name ASC, users.id ASC").Scan(&staff).Error; err != nil {
+	if err := businessMembers(config.DB, businessOf(c)).Order("users.name ASC, users.id ASC").Scan(&staff).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't list the staff"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": staff})

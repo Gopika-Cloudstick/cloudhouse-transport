@@ -42,3 +42,11 @@ type PlatformAudit struct {
 }
 
 func (PlatformAudit) TableName() string { return "platform_audit_log" }
+
+// PlatformSetting is one platform-wide console setting (for example the default demo period), stored as text.
+type PlatformSetting struct {
+	Key       string    `json:"key" gorm:"primaryKey"`
+	Value     string    `json:"value"`
+	UpdatedBy *uint     `json:"-"`
+	UpdatedAt time.Time `json:"updated_at"`
+}

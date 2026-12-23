@@ -3,7 +3,9 @@ import type {
 	AuditRow,
 	Business,
 	BusinessDetail,
-	BusinessRow,
+	AccessMode,
+	BusinessPage,
+	DemoSettings,
 	BusinessSettings,
 	Currency,
 	Member,
@@ -13,7 +15,6 @@ import type {
 	PlatformDashboard,
 	ProvisionInput,
 	ProvisionResult,
-	Role,
 	LoginAsInput,
 	LoginAsResult,
 	SupportSession,
@@ -26,6 +27,9 @@ import type {
 	BillingOverview,
 	SubscriptionStatus,
 	BillingPayment,
+	DevtoolsPin,
+	RebuildResult,
+	RebuildTarget,
 } from "./types"
 
 interface Envelope<T> {
@@ -51,18 +55,26 @@ export const platformApi = {
 	changePassword: (current_password: string, new_password: string, confirm_password: string) =>
 		send<{ token: string }>("patch", "/password", { current_password, new_password, confirm_password }),
 	dashboard: () => get<PlatformDashboard>("/dashboard"),
-	businesses: (params: { status?: string; search?: string; page?: number; limit?: number }) => get<Page<BusinessRow>>("/businesses", params),
+	businesses: (params: { status?: string; mode?: AccessMode; search?: string; page?: number; limit?: number }) => get<BusinessPage>("/businesses", params),
 	business: (id: number) => get<BusinessDetail>(`/businesses/${id}`),
 	createBusiness: (input: ProvisionInput) => send<ProvisionResult>("post", "/businesses", input),
 	updateBusiness: (id: number, input: Partial<Business>) => send<Business>("patch", `/businesses/${id}/update`, input),
 	lifecycle: (id: number, action: "suspend" | "reactivate" | "archive" | "restore", reason: string) =>
 		send<Business>("post", `/businesses/${id}/${action}`, { reason }),
+	demoSettings: () => get<DemoSettings>("/demo-settings"),
+	saveDemoSettings: (default_days: number, reason: string) => send<DemoSettings>("put", "/demo-settings", { default_days, reason }),
+	devtoolsPin: () => get<DevtoolsPin>("/devtools-pin"),
+	saveDevtoolsPin: (pin: string) => send<DevtoolsPin>("put", "/devtools-pin", { pin }),
+	rebuildTargets: () => get<RebuildTarget[]>("/rebuild-targets"),
+	rebuildBusiness: (id: number, reason: string) => send<RebuildResult>("post", `/businesses/${id}/rebuild`, { reason }),
+	extendDemo: (id: number, days: number, reason: string) => send<Business>("post", `/businesses/${id}/demo`, { action: "extend", days, reason }),
+	convertDemo: (id: number, input: { name: string; code: string; reason: string }) =>
+		send<Business>("post", `/businesses/${id}/demo`, { action: "convert", ...input }),
 	users: (id: number) => get<Member[]>(`/businesses/${id}/users`),
-	createUser: (id: number, input: { name: string; email: string; phone: string; role: Role }) =>
+	createUser: (id: number, input: { name: string; email: string; phone: string }) =>
 		send<{ user: Member; password: string }>("post", `/businesses/${id}/users`, input),
 	setUserStatus: (id: number, uid: number, is_active: boolean, reason: string) =>
 		send<Member>("patch", `/businesses/${id}/users/${uid}/status`, { is_active, reason }),
-	setUserRole: (id: number, uid: number, role: Role) => send<Member>("patch", `/businesses/${id}/users/${uid}/role`, { role }),
 	resetPassword: (id: number, uid: number, reason: string) =>
 		send<{ password: string }>("post", `/businesses/${id}/users/${uid}/reset-password`, { reason }),
 	loginAs: (id: number, input: LoginAsInput) => send<LoginAsResult>("post", `/businesses/${id}/login-as`, input),
@@ -104,6 +116,7 @@ export const platformApi = {
 	plans: () => get<Plan[]>("/plans"),
 	createPlan: (input: PlanInput) => send<Plan>("post", "/plans", input),
 	updatePlan: (id: number, input: PlanInput) => send<Plan>("patch", `/plans/${id}`, input),
+	deletePlan: (id: number, reason: string) => send<{ id: number }>("delete", `/plans/${id}`, { reason }),
 	billing: (id: number) => get<BillingOverview>(`/businesses/${id}/billing`),
 	assignPlan: (id: number, input: { plan_id: number; status?: "trial" | "active"; starts_on?: string; period_end?: string; notes?: string; reason: string }) =>
 		send<BillingOverview>("put", `/businesses/${id}/subscription`, input),
@@ -116,6 +129,7 @@ export const platformApi = {
 		send<BillingOverview>("post", `/businesses/${id}/charges/${chargeId}/payments`, input),
 	audit: (params: { business_id?: number; action?: string; search?: string; page?: number; limit?: number }) =>
 		get<Page<AuditRow>>("/audit-log", params),
+	auditActions: () => get<string[]>("/audit-log/actions"),
 	settings: (id: number) => get<BusinessSettings>(`/businesses/${id}/settings`),
 	updateSettings: (id: number, input: Partial<BusinessSettings>) => send<BusinessSettings>("patch", `/businesses/${id}/settings`, input),
 	updateLocale: (id: number, input: { currency: string; timezone: string }) => send<Business>("patch", `/businesses/${id}/locale`, input),

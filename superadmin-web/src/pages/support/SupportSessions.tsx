@@ -1,49 +1,49 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
+import { toast } from "../../ui/toast"
 import type { SupportSession } from "../../api/types"
 import { useSession } from "../../auth/session"
 import { Alert, EmptyState, ErrorState, Loading } from "../../ui/Feedback"
 import { Button } from "../../ui/Form"
 import { endedByLabel, formatDateTime, roleLabel, SupportStatePill } from "../../ui/Status"
 import { LoginAsDialog } from "./LoginAsDialog"
+import { TablePager } from "../../kit/components/TablePager"
+import { TruncText } from "../../kit/components/TruncText"
 
-/** Support sessions, newest first, with End on open ones. businessId limits them to one business. */
+/** Support sessions, newest first, with End on open ones, in the console kit's compact table and pager. businessId
+ * limits them to one business. */
 export function SupportSessionsTable({ businessId, openOnly = false }: { businessId?: number; openOnly?: boolean }) {
 	const queryClient = useQueryClient()
 	const [page, setPage] = useState(1)
-	const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null)
+	const [pageSize, setPageSize] = useState(20)
 	const query = useQuery({
-		queryKey: ["support", "list", businessId ?? 0, openOnly, page],
-		queryFn: () => platformApi.supportSessions({ business_id: businessId, open: openOnly, page, limit: 25 }),
+		queryKey: ["support", "list", businessId ?? 0, openOnly, page, pageSize],
+		queryFn: () => platformApi.supportSessions({ business_id: businessId, open: openOnly, page, limit: pageSize }),
 		refetchInterval: 30_000,
+		placeholderData: keepPreviousData,
 	})
 	const end = useMutation({
 		mutationFn: (s: SupportSession) => platformApi.endSupportSession(s.id),
 		onSuccess: () => {
-			setMessage({ kind: "success", text: "Support session ended. Its token stopped working at once." })
+			toast.success("Support session ended. Its token stopped working at once.")
 			queryClient.invalidateQueries({ queryKey: ["support"] })
 			queryClient.invalidateQueries({ queryKey: ["audit"] })
 		},
-		onError: (err) => setMessage({ kind: "error", text: errorMessage(err) }),
+		onError: (err) => toast.error(errorMessage(err)),
 	})
 	if (query.isPending) return <Loading label="Loading support sessions" />
 	if (query.isError) return <ErrorState message={errorMessage(query.error)} onRetry={() => query.refetch()} />
-	const { rows, total_pages } = query.data
+	const { rows, total } = query.data
 	return (
 		<>
-			{message && (
-				<Alert kind={message.kind} onClose={() => setMessage(null)}>
-					{message.text}
-				</Alert>
-			)}
 			{rows.length === 0 ? (
-				<EmptyState title={openOnly ? "No open support sessions" : "No support sessions yet"}>Login-as sessions appear here with their reason and outcome.</EmptyState>
+				<EmptyState title={openOnly ? "No open support sessions" : "No support sessions yet"}>Login-as sessions appear here with who was signed in as whom, and how each ended.</EmptyState>
 			) : (
-				<div className="table-wrap">
-					<table className="table">
+				<div className="sa-panel-table">
+					<table className="sa-table sa-table-compact">
 						<thead>
 							<tr>
 								<th>State</th>
@@ -54,7 +54,7 @@ export function SupportSessionsTable({ businessId, openOnly = false }: { busines
 								<th>Reason</th>
 								<th>Started</th>
 								<th>Ended</th>
-								<th />
+								<th aria-label="Actions" />
 							</tr>
 						</thead>
 						<tbody>
@@ -66,26 +66,26 @@ export function SupportSessionsTable({ businessId, openOnly = false }: { busines
 									{!businessId && <td>{s.business_id ? <Link to={`/businesses/${s.business_id}?tab=support`}>{s.business_name}</Link> : s.business_name}</td>}
 									<td>{s.admin_email}</td>
 									<td>
-										{s.target_name}
-										<div className="small muted">
+										<span className="sa-biz-name">{s.target_name}</span>
+										<div className="sa-biz-sub">
 											{s.target_email} · {roleLabel(s.target_role)}
 										</div>
 									</td>
-									<td>{s.mode === "write" ? <strong>Changes allowed</strong> : "Read-only"}</td>
+									<td>{s.mode === "write" ? <span className="sa-chip suspended">Changes allowed</span> : <span className="sa-chip">Read-only</span>}</td>
 									<td>
-										{s.reason}
-										{s.write_reason && <div className="small muted">Changes: {s.write_reason}</div>}
+										<TruncText text={s.reason || "—"} />
+										{s.write_reason && <div className="sa-biz-sub">Changes: {s.write_reason}</div>}
 									</td>
 									<td>{formatDateTime(s.started_at)}</td>
 									<td>
 										{s.ended_at ? formatDateTime(s.ended_at) : s.state === "active" ? `Ends ${formatDateTime(s.expires_at)}` : "—"}
-										{s.ended_by && <div className="small muted">{endedByLabel(s.ended_by)}</div>}
+										{s.ended_by && <div className="sa-biz-sub">{endedByLabel(s.ended_by)}</div>}
 									</td>
-									<td>
+									<td className="sa-actions">
 										{s.state !== "ended" && (
-											<Button kind="danger" busy={end.isPending && end.variables?.id === s.id} onClick={() => end.mutate(s)}>
-												End
-											</Button>
+											<button type="button" className="sa-btn danger" disabled={end.isPending && end.variables?.id === s.id} onClick={() => end.mutate(s)}>
+												{end.isPending && end.variables?.id === s.id ? "Ending…" : "End"}
+											</button>
 										)}
 									</td>
 								</tr>
@@ -94,19 +94,16 @@ export function SupportSessionsTable({ businessId, openOnly = false }: { busines
 					</table>
 				</div>
 			)}
-			{total_pages > 1 && (
-				<div className="actions">
-					<Button kind="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-						Previous
-					</Button>
-					<span className="small muted">
-						Page {page} of {total_pages}
-					</span>
-					<Button kind="secondary" disabled={page >= total_pages} onClick={() => setPage((p) => p + 1)}>
-						Next
-					</Button>
-				</div>
-			)}
+			<TablePager
+				page={page}
+				pageSize={pageSize}
+				total={total}
+				onPage={setPage}
+				onPageSize={(size) => {
+					setPageSize(size)
+					setPage(1)
+				}}
+			/>
 		</>
 	)
 }
@@ -115,43 +112,24 @@ export function SupportSessionsTable({ businessId, openOnly = false }: { busines
 export function SupportTab({ businessId, active }: { businessId: number; active: boolean }) {
 	const [open, setOpen] = useState(false)
 	return (
-		<section className="card">
-			<div className="card-head">
-				<h2>Support access</h2>
-				<Button onClick={() => setOpen(true)} disabled={!active}>
+		<div className="sa-panel">
+			<div className="sa-panel-head">
+				<h3>Support access</h3>
+				<button type="button" className="sa-btn primary" onClick={() => setOpen(true)} disabled={!active} title={active ? undefined : "Only an active business can be supported"}>
 					Login as…
-				</Button>
+				</button>
 			</div>
-			<p className="muted small">
+			<p className="sa-hint">
 				Login-as lets you see the app exactly as a member of this business does, to help them. It is read-only unless you allow changes with your password, lasts at most 60 minutes, and every
-				request is recorded. The business's admins can see these sessions in the app.
+				request is recorded. The business's staff can see these sessions in the app.
 			</p>
 			{!active && <Alert kind="info">Login-as is only possible while the business is active.</Alert>}
 			<SupportSessionsTable businessId={businessId} />
 			{open && <LoginAsDialog businessId={businessId} onClose={() => setOpen(false)} />}
-		</section>
+		</div>
 	)
 }
 
-/** All support sessions across businesses. */
-export function SupportSessionsPage() {
-	const [openOnly, setOpenOnly] = useState(true)
-	return (
-		<>
-			<section className="card">
-				<label className="checkbox" style={{ marginBottom: 12 }}>
-					<input type="checkbox" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} /> Open sessions only
-				</label>
-				<SupportSessionsTable key={String(openOnly)} openOnly={openOnly} />
-			</section>
-		</>
-	)
-}
-
-/**
- * Shown above every console page while this admin has an open support session or an unused code: support work can
- * never be mistaken for normal administration.
- */
 export function SupportBanner() {
 	const { admin } = useSession()
 	const queryClient = useQueryClient()
