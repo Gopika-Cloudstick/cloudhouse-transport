@@ -27,6 +27,7 @@ import (
 const (
 	AuditPlanCreate            = "billing.plan_create"
 	AuditPlanUpdate            = "billing.plan_update"
+	AuditPlanDelete            = "billing.plan_delete"
 	AuditSubscriptionAssign    = "billing.subscription_assign"
 	AuditSubscriptionStatus    = "billing.subscription_status"
 	AuditChargeCreate          = "billing.charge_create"
@@ -104,6 +105,17 @@ type PlanInput struct {
 	MaxStaff    *int     `json:"max_staff"`
 	Modules     []string `json:"modules"`
 	IsActive    *bool    `json:"is_active"`
+	// Optional, as in the POS console's plan editor: why the plan was added or changed, kept in the audit log.
+	Reason string `json:"reason"`
+}
+
+// optionalReason tidies a reason that may be left empty (up to 500 characters).
+func optionalReason(raw string) (string, string) {
+	reason := strings.Join(strings.Fields(raw), " ")
+	if len([]rune(reason)) > 500 {
+		return "", "The reason can be up to 500 characters"
+	}
+	return reason, ""
 }
 
 func checkPlan(input PlanInput) (models.Plan, string) {
@@ -144,7 +156,65 @@ func checkPlan(input PlanInput) (models.Plan, string) {
 func ListPlans(c echo.Context) error {
 	plans := []models.Plan{}
 	config.DB.Order("is_active DESC, lower(name) ASC").Find(&plans) // scope: platform table
-	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": plans})
+	// how many businesses are on each plan (the POS console's "Businesses" column; a plan nobody is on can be deleted)
+	counts := []struct {
+		PlanID uint
+		N      int64
+	}{}
+	config.DB.Model(&models.BusinessSubscription{}).Select("plan_id, count(*) AS n").Group("plan_id").Scan(&counts) // scope: platform-wide count per plan, no business data
+	on := map[uint]int64{}
+	for _, row := range counts {
+		on[row.PlanID] = row.N
+	}
+	rows := make([]PlanRow, 0, len(plans))
+	for _, plan := range plans {
+		rows = append(rows, PlanRow{Plan: plan, Businesses: on[plan.ID]})
+	}
+	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": rows})
+}
+
+// PlanRow is a plan in the plans list, with the number of businesses on it.
+type PlanRow struct {
+	models.Plan
+	Businesses int64 `json:"businesses"`
+}
+
+var errPlanInUse = errors.New("plan in use")
+
+// DeletePlan removes a plan that no business is on, with a reason. Past subscription history keeps the plan's name.
+func DeletePlan(c echo.Context) error {
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return badRequest(c, "Invalid input")
+	}
+	reason, message := cleanReason(body.Reason)
+	if message != "" {
+		return badRequest(c, message)
+	}
+	var plan models.Plan
+	if config.DB.First(&plan, c.Param("pid")).Error != nil { // scope: platform table
+		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Plan not found"})
+	}
+	err := config.DB.Transaction(func(tx *gorm.DB) error {
+		var used int64
+		tx.Model(&models.BusinessSubscription{}).Where("plan_id = ?", plan.ID).Count(&used) // scope: platform-wide count of the plan's businesses
+		if used > 0 {
+			return errPlanInUse
+		}
+		if err := tx.Delete(&models.Plan{}, plan.ID).Error; err != nil { // scope: platform table
+			return err
+		}
+		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanDelete, Reason: reason, Before: plan})
+	})
+	if errors.Is(err, errPlanInUse) {
+		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "Businesses are on this plan. Move them to another plan first."})
+	}
+	if err != nil {
+		return badRequest(c, "Couldn't delete the plan")
+	}
+	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Plan deleted", "data": echo.Map{"id": plan.ID}})
 }
 
 // CreatePlan adds a plan.
@@ -157,13 +227,17 @@ func CreatePlan(c echo.Context) error {
 	if message != "" {
 		return badRequest(c, message)
 	}
+	reason, message := optionalReason(input.Reason)
+	if message != "" {
+		return badRequest(c, message)
+	}
 	now := time.Now().UTC()
 	plan.CreatedAt, plan.UpdatedAt = now, now
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&plan).Error; err != nil { // scope: platform table
 			return err
 		}
-		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanCreate, After: plan})
+		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanCreate, After: plan, Reason: reason})
 	})
 	if err != nil {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A plan with this name already exists"})
@@ -186,6 +260,10 @@ func UpdatePlan(c echo.Context) error {
 	if message != "" {
 		return badRequest(c, message)
 	}
+	reason, message := optionalReason(input.Reason)
+	if message != "" {
+		return badRequest(c, message)
+	}
 	plan.ID, plan.CreatedAt, plan.UpdatedAt = before.ID, before.CreatedAt, time.Now().UTC()
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&models.Plan{}).Where("id = ?", plan.ID).Updates(map[string]interface{}{ // scope: platform table
@@ -195,7 +273,7 @@ func UpdatePlan(c echo.Context) error {
 		}).Error; err != nil {
 			return err
 		}
-		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanUpdate, Before: before, After: plan})
+		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanUpdate, Before: before, After: plan, Reason: reason})
 	})
 	if err != nil {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A plan with this name already exists"})
@@ -659,4 +737,33 @@ func RunBillingStatuses(now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// subscribeNewBusiness puts a business that is being created on a plan (POS's wizard picks the plan while creating):
+// a trial when the plan has trial days, otherwise active, from today. Its history row says it came with the business;
+// the creation itself is audited by the caller.
+func subscribeNewBusiness(tx *gorm.DB, business models.Business, planID uint, adminEmail string) (string, error) {
+	if !auth.BillingEnabled {
+		return "", errBilling{"Billing is off on this server, so a business cannot be put on a plan"}
+	}
+	var plan models.Plan
+	if tx.First(&plan, planID).Error != nil { // scope: platform table
+		return "", errBilling{"Choose a plan"}
+	}
+	if !plan.IsActive {
+		return "", errBilling{"This plan is no longer offered"}
+	}
+	status := models.SubscriptionActive
+	if plan.TrialDays > 0 {
+		status = models.SubscriptionTrial
+	}
+	now := time.Now().UTC()
+	start := common.TodayIn(time.UTC)
+	end := nextPeriodEnd(start, status, plan)
+	subscription := models.BusinessSubscription{BusinessID: business.ID, PlanID: plan.ID, Status: status, Price: plan.Price, Currency: plan.Currency,
+		Cycle: plan.Cycle, StartsOn: start, PeriodEnd: &end, GraceDays: plan.GraceDays, CreatedAt: now, UpdatedAt: now}
+	if err := tx.Create(&subscription).Error; err != nil { // scope: subscription.BusinessID is the new business
+		return "", err
+	}
+	return plan.Name, addHistory(tx, subscription, "assigned", plan.Name, "", "Chosen when the business was created", adminEmail)
 }

@@ -31,7 +31,7 @@ const option = (name: RegExp) => screen.getByRole("button", { name })
 beforeEach(() => {
 	jest.resetAllMocks()
 	jest.mocked(settingService.get).mockResolvedValue(company)
-	store.dispatch(signedIn({ id: 1, name: "Admin", email: "admin@example.com", role: "admin", permissions: Object.values(PERMISSIONS) }))
+	store.dispatch(signedIn({ id: 1, name: "Owner", email: "owner@example.com", role: "mechanic", permissions: Object.values(PERMISSIONS) }))
 })
 afterEach(() => {
 	queryClient.clear()

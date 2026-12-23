@@ -7,10 +7,12 @@ import { Provider } from "react-redux"
 import { emptyLine } from "@/core/rules/invoice-rules"
 import { authService } from "@/core/services/authService"
 import { bankService } from "@/core/services/bankService"
+import { devtoolsService } from "@/core/services/devtoolsService"
 import { invoiceService } from "@/core/services/invoiceService"
 import { paymentService } from "@/core/services/paymentService"
 import { SignInScreen } from "@/features/auth/sign-in-screen"
 import { SupportFrame } from "@/features/auth/support-banner"
+import { DeveloperScreen } from "@/features/settings/developer-screen"
 import { Text } from "react-native"
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context"
 import { InvoiceDetailScreen } from "@/features/invoices/invoice-detail-screen"
@@ -26,6 +28,7 @@ import { makeInvoice } from "./fixtures/invoice"
 
 jest.mock("@/core/services/authService")
 jest.mock("@/core/services/bankService")
+jest.mock("@/core/services/devtoolsService")
 jest.mock("@/core/services/invoiceService")
 jest.mock("@/core/services/paymentService")
 jest.mock("@/features/invoices/share-invoice-sheet", () => ({ ShareInvoiceSheet: () => null }))
@@ -47,7 +50,7 @@ const noReply = () => new AxiosError("timeout", "ECONNABORTED")
 beforeEach(() => {
 	jest.resetAllMocks()
 	jest.mocked(bankService.list).mockResolvedValue([])
-	store.dispatch(signedIn({ id: 1, name: "Admin", email: "admin@example.com", role: "admin", permissions: Object.values(PERMISSIONS) }))
+	store.dispatch(signedIn({ id: 1, name: "Owner", email: "owner@example.com", role: "mechanic", permissions: Object.values(PERMISSIONS) }))
 })
 afterEach(() => {
 	queryClient.clear()
@@ -132,9 +135,9 @@ describe("subscription reminder", () => {
 		store.dispatch(
 			signedIn({
 				id: 1,
-				name: "Admin",
-				email: "admin@example.com",
-				role: "admin",
+				name: "Owner",
+				email: "owner@example.com",
+				role: "mechanic",
 				permissions: [],
 				subscription,
 			}),
@@ -159,9 +162,9 @@ describe("subscription reminder", () => {
 		store.dispatch(
 			signedIn({
 				id: 1,
-				name: "Admin",
-				email: "admin@example.com",
-				role: "admin",
+				name: "Owner",
+				email: "owner@example.com",
+				role: "mechanic",
 				permissions: [],
 				subscription,
 			}),
@@ -189,9 +192,9 @@ describe("support banner", () => {
 		store.dispatch(
 			signedIn({
 				id: 1,
-				name: "Admin",
-				email: "admin@example.com",
-				role: "admin",
+				name: "Owner",
+				email: "owner@example.com",
+				role: "mechanic",
 				permissions: [],
 				impersonation: {
 					id: 5,
@@ -216,7 +219,7 @@ describe("support banner", () => {
 			paddingTop: 32,
 		})
 		expect(screen.getByText(/Support session · read-only/)).toBeOnTheScreen()
-		expect(screen.getByText(/Ops Person \(CloudHouse\) is signed in as Admin/)).toBeOnTheScreen()
+		expect(screen.getByText(/Ops Person \(CloudHouse\) is signed in as Owner/)).toBeOnTheScreen()
 		expect(screen.getByRole("button", { name: "End support session" })).toBeOnTheScreen()
 	})
 })
@@ -294,5 +297,28 @@ describe("invoice page", () => {
 		expect(screen.getByText("Delete invoice INV-2026-0001? This cannot be undone.")).toBeOnTheScreen()
 		await press("Cancel")
 		expect(invoiceService.remove).not.toHaveBeenCalled()
+	})
+})
+
+describe("developer tools", () => {
+	it("opens only with the DevTools PIN from the console, then checks the server", async () => {
+		jest.mocked(devtoolsService.verifyPin).mockRejectedValueOnce(new AxiosError("no", "ERR_BAD_REQUEST", undefined, undefined, { status: 403, data: { error: "Incorrect PIN" } } as never))
+		await show(<DeveloperScreen />)
+		const field = screen.getByLabelText("DevTools PIN")
+		await fireEvent.changeText(field, "12a4567")
+		expect(field.props.value).toBe("124567")
+		await press("Unlock")
+		await waitFor(() => expect(screen.getByText("Incorrect PIN")).toBeOnTheScreen())
+		expect(screen.queryByText("Server address")).toBeNull()
+
+		jest.mocked(devtoolsService.verifyPin).mockResolvedValueOnce(true)
+		jest.mocked(authService.session).mockResolvedValueOnce({ id: 1 } as never)
+		await fireEvent.changeText(screen.getByLabelText("DevTools PIN"), "482913")
+		await press("Unlock")
+		await waitFor(() => expect(screen.getByText("Server address")).toBeOnTheScreen())
+		expect(devtoolsService.verifyPin).toHaveBeenLastCalledWith("482913")
+		await press("Check server connection")
+		await waitFor(() => expect(screen.getByText(/The server answered in \d+ ms/)).toBeOnTheScreen())
+		expect(authService.session).toHaveBeenCalledWith(1)
 	})
 })

@@ -18,7 +18,7 @@ var (
 	ApiURL string
 )
 
-// InitDB connects, applies pending migrations (unless AUTO_MIGRATE=false) and creates the first admin.
+// InitDB connects, applies pending migrations (unless AUTO_MIGRATE=false) and creates the first staff account.
 func InitDB() {
 	if err := godotenv.Load(".env"); err != nil {
 		fmt.Println("Error loading .env:", err)

@@ -11,7 +11,7 @@ jest.mock("@/core/services/authService", () => ({ authService: { login: jest.fn(
 jest.mock("@/storage/files", () => ({ clearTemporaryFiles: jest.fn() }))
 
 const business = (id: number, currency = "AED", timezone = "Asia/Dubai") => ({ id, name: "B" + id, code: "b" + id, status: "active", currency, currency_decimals: 2, timezone, tax_label: "VAT", tax_id_label: "TRN", logo_updated_at: null })
-const user = (id: number, businessId = 1) => ({ id, name: "User " + id, email: `user${id}@example.com`, role: "admin", permissions: [], business: business(businessId) })
+const user = (id: number, businessId = 1) => ({ id, name: "User " + id, email: `user${id}@example.com`, role: "mechanic", permissions: [], business: business(businessId) })
 const makeToken = (id: number, hours = 12) => "h." + btoa(JSON.stringify({ user_id: id, iat: 1000, exp: 1000 + hours * 3600 })) + ".s"
 const login = async (id: number) => {
 	jest.mocked(authService.login).mockResolvedValue({ token: makeToken(id), user: user(id) })

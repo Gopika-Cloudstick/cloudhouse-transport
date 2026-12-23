@@ -9,6 +9,13 @@ const (
 	BusinessArchived  = "archived"
 )
 
+// Access modes. A demo business has an end date (DemoExpiresAt); after it its users are blocked until the console
+// extends it or converts it to production.
+const (
+	AccessProduction = "production"
+	AccessDemo       = "demo"
+)
+
 // Business is one transport company using the app. Every record a business owns carries its BusinessID.
 type Business struct {
 	ID                  uint       `json:"id" gorm:"primaryKey"`
@@ -29,12 +36,14 @@ type Business struct {
 	LogoUpdatedAt       *time.Time `json:"logo_updated_at"`
 	DeletionRequestedAt *time.Time `json:"deletion_requested_at"`
 	PurgeAfter          *time.Time `json:"purge_after"`
+	AccessMode          string     `json:"access_mode" gorm:"default:production"`
+	DemoExpiresAt       *time.Time `json:"demo_expires_at"`
 	CreatedByAdmin      *uint      `json:"-"`
 	CreatedAt           time.Time  `json:"created_at"`
 	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
-// BusinessMembership says which business a user works in and with which role ("admin" or "mechanic").
+// BusinessMembership says which business a user works in and with which role (always "mechanic", shown as Staff: the only business role since migration 0035).
 type BusinessMembership struct {
 	ID         uint      `json:"id" gorm:"primaryKey"`
 	UserID     uint      `json:"user_id"`

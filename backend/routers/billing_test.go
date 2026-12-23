@@ -432,3 +432,74 @@ func TestBillingUserLimitConcurrent(t *testing.T) {
 		t.Errorf("concurrent adds went over the limit: %d created, %d active (statuses %v)", created, active, statuses)
 	}
 }
+
+// The plans list counts the businesses on each plan; only a plan nobody is on can be deleted, with a reason. The
+// businesses list shows what each business still owes on due charges.
+func TestBillingPlanDeleteAndBalance(t *testing.T) {
+	billingOn(t)
+	token := platformLogin(t)
+	stamp := time.Now().UnixNano()
+	used := createPlan(t, token, planBody(fmt.Sprintf("Used %d", stamp), []string{"customers"}, nil))
+	unused := createPlan(t, token, planBody(fmt.Sprintf("Unused %d", stamp), []string{"customers"}, nil))
+	a := newTenant(t, "BILD", "AED")
+	aPath := businessPath(a.ID)
+	if res := call(t, "PUT", aPath+"/subscription", token, map[string]interface{}{"plan_id": used, "reason": "Signed up for the plan"}); res.Status != 200 {
+		t.Fatalf("assign: %d %v", res.Status, res.Body)
+	}
+
+	businessesOn := func(id uint) (float64, bool) {
+		for _, row := range call(t, "GET", platform+"/plans", token, nil).Body["data"].([]interface{}) {
+			if plan := row.(map[string]interface{}); uint(plan["id"].(float64)) == id {
+				return plan["businesses"].(float64), true
+			}
+		}
+		return 0, false
+	}
+	if n, _ := businessesOn(used); n != 1 {
+		t.Errorf("businesses on the used plan: %v", n)
+	}
+	if n, found := businessesOn(unused); !found || n != 0 {
+		t.Errorf("businesses on the unused plan: %v %v", n, found)
+	}
+	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, used), token, map[string]string{"reason": "Clearing old plans"}); res.Status != 409 {
+		t.Errorf("deleted a plan a business is on: %d", res.Status)
+	}
+	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, unused), token, map[string]string{"reason": ""}); res.Status != 400 {
+		t.Errorf("deleted a plan without a reason: %d", res.Status)
+	}
+	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, unused), token, map[string]string{"reason": "Never sold"}); res.Status != 200 {
+		t.Fatalf("delete unused plan: %d %v", res.Status, res.Body)
+	}
+	if _, found := businessesOn(unused); found {
+		t.Error("the deleted plan is still listed")
+	}
+	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, unused), "", map[string]string{"reason": "Never sold"}); res.Status != 401 {
+		t.Errorf("delete without a console sign-in: %d", res.Status)
+	}
+
+	// balance due: a charge of 150, then 50 received
+	code := data(call(t, "GET", aPath, token, nil))["business"].(map[string]interface{})["code"].(string)
+	balance := func() string {
+		rows := data(call(t, "GET", platform+"/businesses?status=all&search="+code, token, nil))["rows"].([]interface{})
+		if len(rows) != 1 {
+			t.Fatalf("list rows for %s: %d", code, len(rows))
+		}
+		row := rows[0].(map[string]interface{})
+		return fmt.Sprintf("%v %v", row["balance_currency"], row["balance_due"])
+	}
+	if got := balance(); got != " 0" {
+		t.Errorf("balance before any charge: %q", got)
+	}
+	res := call(t, "POST", aPath+"/charges", token, map[string]string{"description": "Monthly fee", "amount": "150.00", "due_on": "2026-03-01"})
+	if res.Status != 200 {
+		t.Fatalf("charge: %d %v", res.Status, res.Body)
+	}
+	chargeID := int(data(res)["charges"].([]interface{})[0].(map[string]interface{})["id"].(float64))
+	if res := call(t, "POST", fmt.Sprintf("%s/charges/%d/payments", aPath, chargeID), token,
+		map[string]string{"amount": "50", "paid_on": time.Now().UTC().Format("2006-01-02"), "mode": "cash"}); res.Status != 200 {
+		t.Fatalf("payment: %d %v", res.Status, res.Body)
+	}
+	if got := balance(); got != "AED 100" {
+		t.Errorf("balance after 150 charged and 50 received: %q", got)
+	}
+}

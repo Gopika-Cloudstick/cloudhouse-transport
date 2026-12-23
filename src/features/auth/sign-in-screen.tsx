@@ -292,7 +292,7 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 								</View>
 								{again ? <Button small kind="plain" label="Sign out and close open forms" disabled={busy} onPress={() => void signOut()} style={{ marginTop: 8 }} /> : null}
 								<Txt v="muted" align="center" style={{ marginTop: 18 }}>
-									Forgot your password? Ask a colleague with admin access to reset it.
+									Forgot your password? Ask a colleague to reset it under Settings → Staff.
 								</Txt>
 								{again ? null : (
 									<Button

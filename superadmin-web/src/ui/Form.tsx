@@ -1,4 +1,5 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react"
+import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react"
+import { Select, type SelectOption } from "../kit/components/Select"
 
 // Fields and buttons drawn with the console kit's classes (.sa-field, .sa-hint, .sa-error, .sa-btn), so every
 // Transport form looks like the rest of the CloudHouse super admin. The kit styles the controls themselves.
@@ -51,24 +52,23 @@ export function TextArea({ label, error, hint, required, ...input }: FieldProps 
 	)
 }
 
-export function SelectField({
+/** A dropdown drawn by the kit's themed Select, as every POS console dropdown (its list is styled too, unlike a native
+ * select's, whose popup the operating system draws). */
+export function KitSelectField({
 	label,
 	error,
 	hint,
 	required,
 	options,
-	...select
-}: FieldProps & SelectHTMLAttributes<HTMLSelectElement> & { options: { value: string; label: string }[] }) {
+	value,
+	onChange,
+	searchable,
+	disabled,
+}: FieldProps & { options: SelectOption[]; value: string; onChange: (value: string) => void; searchable?: boolean; disabled?: boolean }) {
 	const id = useId()
 	return (
 		<FieldFrame id={id} label={label} error={error} hint={hint} required={required}>
-			<select id={id} aria-invalid={!!error} required={required} {...select}>
-				{options.map((option) => (
-					<option key={option.value} value={option.value}>
-						{option.label}
-					</option>
-				))}
-			</select>
+			<Select value={value} onChange={onChange} options={options} ariaLabel={label} {...(searchable ? { searchable } : {})} {...(disabled ? { disabled } : {})} />
 		</FieldFrame>
 	)
 }

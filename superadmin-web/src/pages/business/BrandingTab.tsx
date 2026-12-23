@@ -2,9 +2,9 @@ import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
+import { toast } from "../../ui/toast"
 import type { Business } from "../../api/types"
 import { Alert, Loading } from "../../ui/Feedback"
-import { Button } from "../../ui/Form"
 
 export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"]
 export const LOGO_MAX_BYTES = 1024 * 1024
@@ -44,21 +44,26 @@ export function BrandingTab({ business }: { business: Business }) {
 	const upload = useMutation({
 		mutationFn: (f: File) => platformApi.uploadLogo(business.id, f),
 		onSuccess: () => {
+			toast.success("Logo saved")
 			setFile(null)
 			refresh()
 		},
 	})
-	const remove = useMutation({ mutationFn: () => platformApi.removeLogo(business.id), onSuccess: refresh })
+	const remove = useMutation({
+		mutationFn: () => platformApi.removeLogo(business.id),
+		onSuccess: () => {
+			toast.success("Logo removed")
+			refresh()
+		},
+	})
 	return (
-		<section className="card" style={{ maxWidth: 620 }}>
-			<h2>Logo</h2>
-			<p className="muted small">Printed at the top of this business's invoices. PNG, JPEG or WEBP, up to 1 MB. A wide logo on a white background prints best.</p>
-			{upload.isSuccess && <Alert kind="success">Logo saved</Alert>}
-			{remove.isSuccess && <Alert kind="success">Logo removed</Alert>}
+		<div className="sa-panel" style={{ maxWidth: 620 }}>
+			<h3>Logo</h3>
+			<p className="sa-hint">Printed at the top of this business's invoices. PNG, JPEG or WEBP, up to 1 MB. A wide logo on a white background prints best.</p>
 			{(upload.isError || remove.isError) && <Alert kind="error">{errorMessage(upload.error ?? remove.error)}</Alert>}
 			{problem && <Alert kind="error">{problem}</Alert>}
 			<div className="logo-preview" style={{ marginBottom: 14 }}>
-				{logo.isFetching && !file ? <Loading label="Loading" /> : preview ? <img src={preview} alt={`${business.name} logo`} /> : <span className="muted small">No logo</span>}
+				{logo.isFetching && !file ? <Loading label="Loading" /> : preview ? <img src={preview} alt={`${business.name} logo`} /> : <span className="sa-hint">No logo</span>}
 			</div>
 			<div className="sa-field">
 				<label htmlFor="logo-file">Choose a logo</label>
@@ -76,16 +81,16 @@ export function BrandingTab({ business }: { business: Business }) {
 					}}
 				/>
 			</div>
-			<div className="actions">
-				<Button disabled={!file} busy={upload.isPending} onClick={() => file && upload.mutate(file)}>
-					Save logo
-				</Button>
+			<div className="sa-panel-actions">
+				<button type="button" className="sa-btn primary" disabled={!file || upload.isPending} aria-busy={upload.isPending} onClick={() => file && upload.mutate(file)}>
+					{upload.isPending ? "Working…" : "Save logo"}
+				</button>
 				{business.logo_updated_at && (
-					<Button kind="secondary" busy={remove.isPending} onClick={() => remove.mutate()}>
-						Remove logo
-					</Button>
+					<button type="button" className="sa-btn danger" disabled={remove.isPending} aria-busy={remove.isPending} onClick={() => remove.mutate()}>
+						{remove.isPending ? "Working…" : "Remove logo"}
+					</button>
 				)}
 			</div>
-		</section>
+		</div>
 	)
 }

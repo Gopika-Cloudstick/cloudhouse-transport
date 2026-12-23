@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
@@ -37,7 +38,7 @@ type BusinessDetailsInput struct {
 	Country      string `json:"country"`
 }
 
-// ProvisionInput creates a business with its first Business Admin.
+// ProvisionInput creates a business with its first staff member.
 type ProvisionInput struct {
 	BusinessDetailsInput
 	Currency      string `json:"currency"`
@@ -45,12 +46,17 @@ type ProvisionInput struct {
 	TaxLabel      string `json:"tax_label"`
 	TaxIDLabel    string `json:"tax_id_label"`
 	InvoicePrefix string `json:"invoice_prefix"`
-	Admin         struct {
+	Staff         struct {
 		Name  string `json:"name"`
 		Email string `json:"email"`
 		Phone string `json:"phone"`
-	} `json:"admin"`
+	} `json:"staff"`
 	Modules []string `json:"modules"`
+	// DemoDays makes the new business a demo that runs this many days (1 to 365); nil makes a production business.
+	DemoDays *int `json:"demo_days"`
+	// PlanID puts the new business on a plan straight away (billing pack only), as POS's wizard picks the plan while
+	// creating; nil or 0 leaves it "No plan · Not billed".
+	PlanID *uint `json:"plan_id"`
 }
 
 // slugify makes a business code from its name: lower-case letters, digits and dashes.
@@ -144,33 +150,36 @@ func cleanProvisionInput(input *ProvisionInput) string {
 	if !invoicePrefixPattern.MatchString(input.InvoicePrefix) {
 		return "Invoice prefix can have letters and numbers only, up to 10 characters"
 	}
-	input.Admin.Name = strings.Join(strings.Fields(input.Admin.Name), " ")
-	input.Admin.Email = strings.ToLower(strings.TrimSpace(input.Admin.Email))
-	input.Admin.Phone = strings.TrimSpace(input.Admin.Phone)
-	if input.Admin.Name == "" || input.Admin.Email == "" {
-		return "The Business Admin's name and email are mandatory"
+	if input.DemoDays != nil && !validDemoDays(*input.DemoDays) {
+		return "Demo period: " + demoDaysMessage
 	}
-	if len([]rune(input.Admin.Name)) > 100 {
-		return "The Business Admin's name can be up to 100 characters"
+	input.Staff.Name = strings.Join(strings.Fields(input.Staff.Name), " ")
+	input.Staff.Email = strings.ToLower(strings.TrimSpace(input.Staff.Email))
+	input.Staff.Phone = strings.TrimSpace(input.Staff.Phone)
+	if input.Staff.Name == "" || input.Staff.Email == "" {
+		return "The first staff member's name and email are mandatory"
 	}
-	if !regexp.MustCompile(config.EmailRegex).MatchString(input.Admin.Email) {
-		return "Please enter a valid email for the Business Admin"
+	if len([]rune(input.Staff.Name)) > 100 {
+		return "The first staff member's name can be up to 100 characters"
 	}
-	if input.Admin.Phone != "" && !regexp.MustCompile(config.PhoneRegex).MatchString(input.Admin.Phone) {
-		return "The Business Admin's phone number must be exactly 10 digits"
+	if !regexp.MustCompile(config.EmailRegex).MatchString(input.Staff.Email) {
+		return "Please enter a valid email for the first staff member"
+	}
+	if input.Staff.Phone != "" && !regexp.MustCompile(config.PhoneRegex).MatchString(input.Staff.Phone) {
+		return "The first staff member's phone number must be exactly 10 digits"
 	}
 	return ""
 }
 
-// ProvisionResult is the new business, its first admin and the admin's one-time password.
+// ProvisionResult is the new business, its first staff member and their one-time password.
 type ProvisionResult struct {
 	Business models.Business `json:"business"`
-	Admin    models.User     `json:"admin"`
+	Staff    models.User     `json:"staff"`
 	Password string          `json:"password"`
 }
 
 // provisionBusiness creates, in one transaction: the business, its settings, the default expense categories, its
-// modules, the first Business Admin (user and membership, with a generated password) and the audit row. If any step
+// modules, the first staff member (user and membership, with a generated password) and the audit row. If any step
 // fails nothing is kept.
 func provisionBusiness(c echo.Context, input ProvisionInput) (ProvisionResult, error) {
 	var result ProvisionResult
@@ -189,13 +198,17 @@ func provisionBusiness(c echo.Context, input ProvisionInput) (ProvisionResult, e
 		if taken > 0 {
 			return errCodeTaken
 		}
-		if emailTaken(input.Admin.Email, 0) {
+		if emailTaken(input.Staff.Email, 0) {
 			return errEmailTaken
 		}
 		business := models.Business{
 			Name: input.Name, Code: input.Code, Status: models.BusinessActive, ContactName: input.ContactName,
 			ContactEmail: input.ContactEmail, ContactPhone: input.ContactPhone, Address: input.Address, Country: input.Country,
-			Currency: input.Currency, Timezone: input.Timezone,
+			Currency: input.Currency, Timezone: input.Timezone, AccessMode: models.AccessProduction,
+		}
+		if input.DemoDays != nil {
+			end := demoEnd(time.Now(), *input.DemoDays)
+			business.AccessMode, business.DemoExpiresAt = models.AccessDemo, &end
 		}
 		if admin.ID != 0 {
 			id := admin.ID
@@ -224,14 +237,22 @@ func provisionBusiness(c echo.Context, input ProvisionInput) (ProvisionResult, e
 		if err := provisionModules(tx, business.ID, input.Modules); err != nil {
 			return err
 		}
-		user := models.User{Name: input.Admin.Name, Email: input.Admin.Email, Phone: input.Admin.Phone, PasswordHash: hash,
-			Role: auth.RoleAdmin, IsActive: &active}
+		planName := ""
+		if input.PlanID != nil && *input.PlanID != 0 {
+			name, err := subscribeNewBusiness(tx, business, *input.PlanID, admin.Email)
+			if err != nil {
+				return err
+			}
+			planName = name
+		}
+		user := models.User{Name: input.Staff.Name, Email: input.Staff.Email, Phone: input.Staff.Phone, PasswordHash: hash,
+			Role: auth.RoleStaff, IsActive: &active}
 		if err := createMember(tx, business.ID, &user, nil); err != nil {
 			return err
 		}
-		result.Business, result.Admin, result.Password = business, user, password
+		result.Business, result.Staff, result.Password = business, user, password
 		return WriteAudit(tx, c, AuditEntry{Action: AuditBusinessCreate, Business: &business, After: echo.Map{
-			"business": business, "admin_user_id": user.ID, "admin_email": user.Email, "modules": input.Modules,
+			"business": business, "staff_user_id": user.ID, "staff_email": user.Email, "modules": input.Modules, "plan": planName,
 		}})
 	})
 	return result, err

@@ -1,36 +1,51 @@
 import { useEffect, useState } from "react"
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 import { platformApi } from "../api/platform"
 import { errorMessage } from "../api/client"
-import type { BusinessRow } from "../api/types"
+import type { AccessMode, BusinessRow } from "../api/types"
+import { useSession } from "../auth/session"
+import { generateDemoCode, DEMO_FALLBACK_DAYS } from "../kit/common/demo"
 import { BusinessMark } from "../kit/components/BusinessMark"
-import { Seg } from "../kit/components/Seg"
+import { useLogoUrl } from "../ui/useLogoUrl"
+import { BusinessModeTabs, DemoExpiryChip } from "../kit/components/DemoControls"
+import { Select } from "../kit/components/Select"
 import { TablePager } from "../kit/components/TablePager"
-import { ConfirmWithReason } from "../ui/Dialogs"
+import { LifecycleDialog } from "./business/OverviewTab"
+import { useShell } from "../layout/Shell"
 import { EmptyState, ErrorState, Loading } from "../ui/Feedback"
-import { formatDate, formatDateTime, StatusPill } from "../ui/Status"
+import { formatDate, StatusPill } from "../ui/Status"
+import { ConvertDemoDialog, DemoPeriodDialog, ExtendDemoDialog } from "./business/DemoDialogs"
+import { DevtoolsPinDialog, RebuildDialog } from "./business/ToolbarDialogs"
 
-const FILTERS: [string, string][] = [
-	["current", "Active & suspended"],
-	["active", "Active"],
-	["suspended", "Suspended"],
-	["archived", "Archived"],
-	["pending_deletion", "Pending deletion"],
-	["all", "All"],
+const FILTERS = [
+	{ value: "current", label: "Active & suspended" },
+	{ value: "active", label: "Active" },
+	{ value: "suspended", label: "Suspended" },
+	{ value: "archived", label: "Archived" },
+	{ value: "pending_deletion", label: "Pending deletion" },
+	{ value: "all", label: "All statuses" },
 ]
 
-/** Every business in one table, as in the other CloudHouse consoles: the row opens the business, and only the
- * suspend / reactivate switch acts in place (with a reason, recorded in the audit log). */
+/** Every business in one table, as in the POS console: Production and Demo tabs, the row opens the business, and only
+ * the suspend / reactivate switch (and a demo's Extend / Convert) acts in place, each with a reason in the audit log. */
 export function BusinessesPage() {
 	const navigate = useNavigate()
-	const queryClient = useQueryClient()
+	const { openWizard } = useShell()
+	const { features } = useSession()
+	const [mode, setMode] = useState<AccessMode>("production")
 	const [status, setStatus] = useState("current")
 	const [search, setSearch] = useState("")
 	const [applied, setApplied] = useState("")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(20)
 	const [toggling, setToggling] = useState<BusinessRow | null>(null)
+	const [pinOpen, setPinOpen] = useState(false)
+	const [periodOpen, setPeriodOpen] = useState(false)
+	const [rebuildingAll, setRebuildingAll] = useState(false)
+	const [extending, setExtending] = useState<BusinessRow | null>(null)
+	const [converting, setConverting] = useState<BusinessRow | null>(null)
+	const demo = mode === "demo"
 
 	// searched on the server, a moment after typing stops
 	useEffect(() => {
@@ -42,22 +57,25 @@ export function BusinessesPage() {
 	}, [search])
 
 	const query = useQuery({
-		queryKey: ["businesses", status, applied, page, pageSize],
-		queryFn: () => platformApi.businesses({ status, search: applied || undefined, page, limit: pageSize }),
+		queryKey: ["businesses", mode, status, applied, page, pageSize],
+		queryFn: () => platformApi.businesses({ mode, status, search: applied || undefined, page, limit: pageSize }),
 		placeholderData: keepPreviousData,
 	})
+	const counts = query.data?.counts
 
-	const lifecycle = async (business: BusinessRow, action: "suspend" | "reactivate", reason: string) => {
+	// "+ New demo" opens the same create form as a normal business, with a random code and the default demo period;
+	// both can be changed in the form.
+	const openNewDemo = async () => {
+		let days = DEMO_FALLBACK_DAYS
 		try {
-			await platformApi.lifecycle(business.id, action, reason)
-		} catch (err) {
-			throw new Error(errorMessage(err))
+			days = (await platformApi.demoSettings()).default_days
+		} catch {
+			// keep the fallback; the form lets the operator change it
 		}
-		queryClient.invalidateQueries({ queryKey: ["businesses"] })
-		queryClient.invalidateQueries({ queryKey: ["business", business.id] })
-		queryClient.invalidateQueries({ queryKey: ["dashboard"] })
-		queryClient.invalidateQueries({ queryKey: ["audit"] })
+		openWizard(null, "profile", undefined, { days, code: generateDemoCode() })
 	}
+
+	const columns = demo ? 8 : 7
 
 	return (
 		<>
@@ -70,19 +88,46 @@ export function BusinessesPage() {
 					value={search}
 					onChange={(event) => setSearch(event.target.value)}
 				/>
-				<button type="button" className="sa-btn primary" onClick={() => navigate("/businesses/new")}>
-					+ New business
+				<div style={{ width: 200 }}>
+					<Select
+						ariaLabel="Status"
+						value={status}
+						options={FILTERS}
+						onChange={(next) => {
+							setStatus(next)
+							setPage(1)
+						}}
+					/>
+				</div>
+				<button type="button" className="sa-btn" onClick={() => setPinOpen(true)}>
+					DevTools PIN
 				</button>
+				<button type="button" className="sa-btn" onClick={() => setPeriodOpen(true)}>
+					Demo period
+				</button>
+				<button type="button" className="sa-btn" onClick={() => setRebuildingAll(true)}>
+					Rebuild all
+				</button>
+				{demo ? (
+					<button type="button" className="sa-btn primary" onClick={() => void openNewDemo()}>
+						+ New demo
+					</button>
+				) : (
+					<button type="button" className="sa-btn primary" onClick={() => openWizard(null)}>
+						+ New business
+					</button>
+				)}
 			</div>
 
-			<div className="sa-filter">
-				<Seg
-					value={status}
-					options={FILTERS}
+			<div style={{ margin: "12px 0" }}>
+				<BusinessModeTabs
+					value={mode}
 					onChange={(next) => {
-						setStatus(next)
+						setMode(next)
 						setPage(1)
 					}}
+					production={counts?.production ?? (demo ? 0 : query.data?.total ?? 0)}
+					demo={counts?.demo ?? (demo ? query.data?.total ?? 0 : 0)}
 				/>
 			</div>
 
@@ -90,8 +135,10 @@ export function BusinessesPage() {
 				<Loading label="Loading businesses" />
 			) : query.isError ? (
 				<ErrorState message={errorMessage(query.error)} onRetry={() => query.refetch()} />
-			) : query.data.rows.length === 0 ? (
-				<EmptyState title={applied ? `No business matches “${applied}”` : "No businesses here"}>{applied ? "Try another name or code." : "Use “+ New business” to create one."}</EmptyState>
+			) : query.data.rows.length === 0 && !applied ? (
+				<EmptyState title={demo ? "No demo businesses here" : "No businesses here"}>
+					{demo ? "Use “+ New demo” to start one." : "Use “+ New business” to create one."}
+				</EmptyState>
 			) : (
 				<>
 					<div className="sa-table-wrap sa-table-wrap-fit">
@@ -100,77 +147,109 @@ export function BusinessesPage() {
 								<tr>
 									<th className="sa-col-biz">Business</th>
 									<th className="sa-col-code">Code</th>
-									<th className="sa-col-url">Currency · time zone</th>
-									<th className="sa-col-plan">Usage</th>
+									<th className="sa-col-plan">Plan</th>
 									<th className="sa-col-status">Status</th>
-									<th className="sa-col-langs">Last sign-in</th>
-									<th className="sa-col-renewal">Created</th>
+									<th className="sa-col-langs">Seats</th>
+									<th className="sa-col-renewal">{demo ? "Demo ends" : "Renewal"}</th>
+									{demo && <th>Demo</th>}
 									<th className="sa-col-active">Active</th>
 								</tr>
 							</thead>
 							<tbody>
-								{query.data.rows.map((b) => (
-									<tr
-										key={b.id}
-										className="sa-row-link"
-										title={`Open ${b.name}`}
-										onClick={(event) => {
-											// the row opens the business; its own switch keeps doing its job
-											if ((event.target as HTMLElement).closest("button, a, label, input")) return
-											navigate(`/businesses/${b.id}`)
-										}}
-									>
-										<td className="sa-col-biz">
-											<div className="sa-biz">
-												<BusinessMark name={b.name} />
-												<span>
-													<span className="sa-biz-name">{b.name}</span>
-													{b.contact_name && b.contact_name !== b.name && <span className="sa-biz-sub">{b.contact_name}</span>}
+								{query.data.rows.map((b) => {
+									const overdue = !!b.plan_period_end && new Date(b.plan_period_end) < new Date()
+									return (
+										<tr
+											key={b.id}
+											className="sa-row-link"
+											title={`Open ${b.name}`}
+											onClick={(event) => {
+												// the row opens the business; its own buttons and switch keep doing their job
+												if ((event.target as HTMLElement).closest("button, a, label, input")) return
+												navigate(`/businesses/${b.id}`)
+											}}
+										>
+											<td className="sa-col-biz">
+												<div className="sa-biz">
+													<RowMark business={b} />
+													<span>
+														<span className="sa-biz-name">{b.name}</span>
+														{b.contact_name && b.contact_name !== b.name && <span className="sa-biz-sub">{b.contact_name}</span>}
+													</span>
+												</div>
+											</td>
+											<td className="sa-col-code">
+												<code>{b.code}</code>
+											</td>
+											<td className="sa-col-plan">
+												{(features.billing && b.plan_name) || "Not billed"}
+												{/* as POS: the plan's price under its name (Transport has no packages; without a plan, the locale) */}
+												<span className="sa-biz-sub">
+													{features.billing && b.plan_name && b.plan_price > 0
+														? `${b.plan_currency} ${b.plan_price.toFixed(2)} / ${b.plan_cycle === "yearly" ? "year" : "month"}`
+														: `${b.currency} · ${b.timezone}`}
 												</span>
-											</div>
-										</td>
-										<td className="sa-col-code">
-											<code>{b.code}</code>
-										</td>
-										<td className="sa-col-url">
-											{b.currency}
-											<span className="sa-biz-sub">{b.timezone}</span>
-										</td>
-										<td className="sa-col-plan">
-											{b.user_count} user{b.user_count === 1 ? "" : "s"}
-											<span className="sa-biz-sub">
-												{b.invoice_count} invoice{b.invoice_count === 1 ? "" : "s"}
-											</span>
-										</td>
-										<td className="sa-col-status">
-											<StatusPill status={b.status} />
-											{b.deletion_requested_at && (
-												<span className="sa-chip scheduled" style={{ marginLeft: 6 }}>
-													Deletion scheduled
-												</span>
+											</td>
+											<td className="sa-col-status">
+												<StatusPill status={b.status} />
+												{b.deletion_requested_at && (
+													<span className="sa-chip scheduled" style={{ marginLeft: 6 }}>
+														Deletion scheduled
+													</span>
+												)}
+											</td>
+											<td className="sa-col-langs">{`${b.user_count} staff`}</td>
+											<td className="sa-col-renewal">
+												{demo ? (
+													<DemoExpiryChip expiresAt={b.demo_expires_at} />
+												) : features.billing && b.plan_period_end ? (
+													<span style={{ color: overdue ? "var(--sa-red)" : undefined }}>{formatDate(b.plan_period_end)}</span>
+												) : (
+													"—"
+												)}
+												{features.billing && b.balance_due > 0 && (
+													<span className="sa-chip grace" style={{ marginLeft: 6 }}>
+														{b.balance_currency} {b.balance_due.toFixed(2)} due
+													</span>
+												)}
+											</td>
+											{demo && (
+												<td className="sa-actions">
+													<button type="button" className="sa-btn" onClick={() => setExtending(b)}>
+														Extend
+													</button>{" "}
+													<button type="button" className="sa-btn primary" onClick={() => setConverting(b)}>
+														Convert
+													</button>
+												</td>
 											)}
-										</td>
-										<td className="sa-col-langs">{formatDateTime(b.last_login_at)}</td>
-										<td className="sa-col-renewal">{formatDate(b.created_at)}</td>
-										<td className="sa-col-active">
-											<label
-												className="sa-toggle"
-												title={b.status === "archived" ? "Archived: restore it on its page" : b.status === "suspended" ? "Reactivate business" : "Suspend business"}
-											>
-												<input
-													type="checkbox"
-													aria-label={b.status === "suspended" ? `Reactivate ${b.name}` : `Suspend ${b.name}`}
-													checked={b.status === "active"}
-													disabled={b.status === "archived"}
-													onChange={() => setToggling(b)}
-												/>
-												<span className="sa-toggle-track">
-													<span className="sa-toggle-thumb" />
-												</span>
-											</label>
+											<td className="sa-col-active">
+												<label
+													className="sa-toggle"
+													title={b.status === "archived" ? "Archived: restore it on its page" : b.status === "suspended" ? "Reactivate business" : "Suspend business"}
+												>
+													<input
+														type="checkbox"
+														aria-label={b.status === "suspended" ? `Reactivate ${b.name}` : `Suspend ${b.name}`}
+														checked={b.status === "active"}
+														disabled={b.status === "archived"}
+														onChange={() => setToggling(b)}
+													/>
+													<span className="sa-toggle-track">
+														<span className="sa-toggle-thumb" />
+													</span>
+												</label>
+											</td>
+										</tr>
+									)
+								})}
+								{query.data.rows.length === 0 && (
+									<tr>
+										<td colSpan={columns} className="sa-empty">
+											No business matches “{applied}”.
 										</td>
 									</tr>
-								))}
+								)}
 							</tbody>
 						</table>
 					</div>
@@ -187,25 +266,19 @@ export function BusinessesPage() {
 				</>
 			)}
 
-			{toggling &&
-				(toggling.status === "suspended" ? (
-					<ConfirmWithReason
-						title={`Reactivate ${toggling.name}`}
-						message="Its users can sign in again."
-						confirmLabel="Reactivate"
-						onConfirm={(reason) => lifecycle(toggling, "reactivate", reason)}
-						onClose={() => setToggling(null)}
-					/>
-				) : (
-					<ConfirmWithReason
-						title={`Suspend ${toggling.name}`}
-						message="Its users are signed out at once and cannot sign in until the business is reactivated. No data is changed."
-						confirmLabel="Suspend"
-						danger
-						onConfirm={(reason) => lifecycle(toggling, "suspend", reason)}
-						onClose={() => setToggling(null)}
-					/>
-				))}
+			{/* the same dialog as the business page's Actions menu, as in the POS console */}
+			{toggling && <LifecycleDialog business={toggling} action={toggling.status === "suspended" ? "reactivate" : "suspend"} onClose={() => setToggling(null)} onDone={() => undefined} />}
+			{pinOpen && <DevtoolsPinDialog onClose={() => setPinOpen(false)} />}
+			{periodOpen && <DemoPeriodDialog onClose={() => setPeriodOpen(false)} />}
+			{extending && <ExtendDemoDialog business={extending} onClose={() => setExtending(null)} />}
+			{converting && <ConvertDemoDialog business={converting} onClose={() => setConverting(null)} onConverted={() => setMode("production")} />}
+			{rebuildingAll && <RebuildDialog onClose={() => setRebuildingAll(false)} />}
 		</>
 	)
+}
+
+/** A row's mark as in the POS list: the business's logo when it has one, otherwise its initials. */
+function RowMark({ business }: { business: BusinessRow }) {
+	const logoUrl = useLogoUrl(business.id, business.logo_updated_at)
+	return <BusinessMark name={business.name} logoUrl={logoUrl} />
 }

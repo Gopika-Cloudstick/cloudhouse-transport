@@ -20,29 +20,33 @@ export function nextModuleSelection(catalog: ModuleState[], selected: string[], 
 	return catalog.filter((m) => set.has(m.key)).map((m) => m.key)
 }
 
+/** The modules as the POS console lists sections: one kit check row each (name, then what it does and what it needs).
+ * Modules every business always has are not listed; one line names them. */
 export function ModulePicker({ catalog, selected, onChange, disabled }: { catalog: ModuleState[]; selected: string[]; onChange: (next: string[]) => void; disabled?: boolean }) {
 	const names = new Map(catalog.map((m) => [m.key, m.name]))
+	const core = catalog.filter((m) => m.core)
 	return (
 		<div>
-			{catalog.map((module) => {
-				const checked = module.core || selected.includes(module.key)
-				return (
-					<label className="checkbox" key={module.key}>
-						<input
-							type="checkbox"
-							checked={checked}
-							disabled={disabled || module.core}
-							onChange={(e) => onChange(nextModuleSelection(catalog, selected, module.key, e.target.checked))}
-						/>
-						<span>
-							<strong>{module.name}</strong>
-							{module.core && <span className="muted small"> · always on</span>}
-							<small>{module.description}</small>
-							{module.depends_on.length > 0 && <small>Needs: {module.depends_on.map((k) => names.get(k) ?? k).join(", ")}</small>}
-						</span>
-					</label>
-				)
-			})}
+			{catalog
+				.filter((module) => !module.core)
+				.map((module) => {
+					const sub = [module.description, module.depends_on.length > 0 ? `Needs: ${module.depends_on.map((k) => names.get(k) ?? k).join(", ")}` : ""].filter(Boolean).join(" · ")
+					return (
+						<label className={`sa-check${disabled ? " locked" : ""}`} key={module.key}>
+							<input
+								type="checkbox"
+								checked={selected.includes(module.key)}
+								disabled={disabled}
+								onChange={(e) => onChange(nextModuleSelection(catalog, selected, module.key, e.target.checked))}
+							/>
+							<span>
+								{module.name}
+								{sub && <span className="sa-check-sub">{sub}</span>}
+							</span>
+						</label>
+					)
+				})}
+			{core.length > 0 && <p className="sa-hint">Always on: {core.map((m) => m.name).join(", ")}.</p>}
 		</div>
 	)
 }

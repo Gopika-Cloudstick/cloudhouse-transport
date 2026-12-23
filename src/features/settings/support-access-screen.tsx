@@ -45,7 +45,7 @@ function SessionCard({ session }: { session: SupportSessionRecord }) {
 			<Txt v="caption" style={{ marginTop: 2 }}>
 				CloudHouse support · signed in as {session.target_name} · {session.mode === "write" ? "changes allowed" : "read-only"}
 			</Txt>
-			<Txt style={{ marginTop: 8 }}>{session.reason}</Txt>
+			{session.reason ? <Txt style={{ marginTop: 8 }}>{session.reason}</Txt> : null}
 			{session.write_reason ? <Txt v="caption">Changes: {session.write_reason}</Txt> : null}
 			<Txt v="caption" style={{ marginTop: 8 }}>
 				{formatDateTime(session.started_at ?? "")}
@@ -60,7 +60,7 @@ function SessionCard({ session }: { session: SupportSessionRecord }) {
 	)
 }
 
-/** Every time CloudHouse support signed in to this business, with the reason. Business Admins only. */
+/** Every time CloudHouse support signed in to this business, with the reason. For the business's staff. */
 export function SupportAccessScreen() {
 	const allowed = usePermission(PERMISSIONS.settingsManage)
 	const userId = useUserId()
@@ -71,7 +71,7 @@ export function SupportAccessScreen() {
 			<QueryGate query={query}>
 				{() => (
 					<ScrollPage refresh={() => query.refetch()}>
-						<Txt v="muted">CloudHouse support can sign in as one of your team to help, only with a reason, for at most an hour. Every visit is listed here.</Txt>
+						<Txt v="muted">CloudHouse support can sign in as one of your team to help, read-only unless a reason for changes is given, for at most an hour. Every visit is listed here.</Txt>
 						{query.data && query.data.data.length > 0 ? (
 							query.data.data.map((session) => <SessionCard key={session.id} session={session} />)
 						) : (

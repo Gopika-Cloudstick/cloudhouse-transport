@@ -42,10 +42,10 @@ export function StaffEditScreen({ staffId }: { staffId: number }) {
 	const fresh = useFresh(query)
 	const member = query.data?.find((other) => other.id === staffId)
 	if (!allowed) return <NoAccess title={title} />
-	if (fresh && member && member.role !== "admin") return <StaffForm staff={member} />
+	if (fresh && member) return <StaffForm staff={member} />
 	return (
 		<Screen header={<BackHeader title={title} />}>
-			<QueryGate query={query}>{() => (fresh ? <StateMessage icon="alert" text={member ? "The admin account cannot be edited here" : "This staff member no longer exists"} /> : <Loading />)}</QueryGate>
+			<QueryGate query={query}>{() => (fresh ? <StateMessage icon="alert" text="This staff member no longer exists" /> : <Loading />)}</QueryGate>
 		</Screen>
 	)
 }

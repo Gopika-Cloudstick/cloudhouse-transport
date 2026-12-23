@@ -125,7 +125,7 @@ func authenticate(c echo.Context) (models.User, error, bool) {
 	return user, nil, true
 }
 
-// UserMiddleware allows any signed-in user (admin or staff).
+// UserMiddleware allows any signed-in business user (all of them are Staff).
 func UserMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		if _, failure, ok := authenticate(c); !ok {

@@ -11,8 +11,10 @@ export function ActivePill({ active }: { active: boolean }) {
 	return <span className={`sa-chip ${active ? "active" : "inactive"}`}>{active ? "Active" : "Inactive"}</span>
 }
 
+/** Every business account is Staff. "admin" only appears in support sessions opened before migration 0035 made those
+ * accounts Staff; they are the same people, so they read as Staff too. */
 export function roleLabel(role: string): string {
-	return role === "admin" ? "Business Admin" : role === "mechanic" ? "Staff" : role
+	return role === "mechanic" || role === "admin" ? "Staff" : role
 }
 
 export function formatDateTime(value: string | null | undefined): string {
@@ -67,12 +69,18 @@ const actionLabels: Record<string, string> = {
 	"business.purge": "Business permanently deleted",
 	"billing.plan_create": "Plan created",
 	"billing.plan_update": "Plan changed",
+	"billing.plan_delete": "Plan deleted",
 	"billing.subscription_assign": "Plan assigned",
 	"billing.subscription_status": "Subscription status changed",
 	"billing.subscription_automatic": "Subscription status changed automatically",
 	"billing.charge_create": "Charge added",
 	"billing.charge_cancel": "Charge cancelled",
 	"billing.payment_record": "Payment recorded",
+	"business.demo_extend": "Demo extended",
+	"business.demo_convert": "Demo converted to production",
+	"platform.demo_settings": "Changed the default demo period",
+	"platform.devtools_pin": "Changed the DevTools PIN",
+	"business.rebuild": "Rebuilt invoice figures",
 }
 
 const endedByLabels: Record<string, string> = {

@@ -1,7 +1,9 @@
 // Shapes of the platform API (backend/controllers/platform_*.go).
 
 export type BusinessStatus = "active" | "suspended" | "archived"
-export type Role = "admin" | "mechanic"
+/** The only business role, stored as "mechanic" and shown as "Staff". There is no business-level admin: the console's
+ * own accounts (Super Admins) are a separate kind of account. */
+export type Role = "mechanic"
 
 export interface PlatformAdmin {
 	id: number
@@ -37,20 +39,66 @@ export interface Business {
 	logo_updated_at: string | null
 	deletion_requested_at: string | null
 	purge_after: string | null
+	/** Production, or a demo that ends at demo_expires_at (its users are blocked after it). */
+	access_mode: AccessMode
+	demo_expires_at: string | null
 	created_at: string
 	updated_at: string
 }
+
+export type AccessMode = "production" | "demo"
 
 export interface BusinessRow extends Business {
 	user_count: number
 	invoice_count: number
 	last_login_at: string | null
+	/** The plan and the end of its current period (billing pack); "" / null without one. */
+	plan_name: string
+	plan_period_end: string | null
+	/** The subscription's price, for the Plan column (0 / "" without one). */
+	plan_price: number
+	plan_currency: string
+	plan_cycle: string
+	/** Still owed on due charges (billing pack), in balance_currency; 0 when nothing is due. */
+	balance_due: number
+	balance_currency: string
+}
+
+/** A page of the businesses list, with both Production and Demo counted (same status and search). */
+export interface BusinessPage extends Page<BusinessRow> {
+	counts: Record<AccessMode, number>
+}
+
+export interface DevtoolsPin {
+	/** "" until one is set. */
+	pin: string
+	updated_at: string | null
+}
+
+/** One business "Rebuild all" rebuilds (production and demo, any status). */
+export interface RebuildTarget {
+	id: number
+	name: string
+	code: string
+}
+
+/** What one business's rebuild found and mended. */
+export interface RebuildResult {
+	business_id: number
+	invoices: number
+	payments: number
+	fixed: number
+	finished_at: string
+}
+
+export interface DemoSettings {
+	default_days: number
+	updated_at: string | null
 }
 
 export interface BusinessStats {
 	users: number
 	active_users: number
-	admins: number
 	customers: number
 	invoices: number
 	expenses: number
@@ -161,12 +209,17 @@ export interface ProvisionInput {
 	tax_id_label: string
 	invoice_prefix: string
 	modules: string[]
-	admin: { name: string; email: string; phone: string }
+	/** The business's first staff member, who gets a one-time password. */
+	staff: { name: string; email: string; phone: string }
+	/** Set: the business is created as a demo of this many days (1 to 365). */
+	demo_days?: number
+	/** Puts the new business on a plan (billing pack only). */
+	plan_id?: number
 }
 
 export interface ProvisionResult {
 	business: Business
-	admin: { id: number; name: string; email: string }
+	staff: { id: number; name: string; email: string }
 	password: string
 }
 
@@ -184,7 +237,8 @@ export interface SupportSession {
 	target_user_id: number | null
 	target_name: string
 	target_email: string
-	target_role: Role
+	/** As it was when the session was opened: older rows may hold "admin", the business role before migration 0035. */
+	target_role: string
 	mode: SupportMode
 	reason: string
 	write_reason: string
@@ -290,6 +344,8 @@ export interface Plan {
 	is_active: boolean
 	created_at: string
 	updated_at: string
+	/** How many businesses are on the plan (the plans list only). */
+	businesses?: number
 }
 
 export interface PlanInput {
@@ -303,6 +359,8 @@ export interface PlanInput {
 	max_staff: number | null
 	modules: string[]
 	is_active: boolean
+	/** Optional: why the plan is added or changed (audit log). */
+	reason?: string
 }
 
 export interface Subscription {

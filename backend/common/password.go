@@ -40,7 +40,7 @@ func PasswordError(password, email string) string {
 	return ""
 }
 
-// Generated passwords avoid characters that are easy to misread (0/O, 1/l/I) because the admin reads them out or
+// Generated passwords avoid characters that are easy to misread (0/O, 1/l/I) because they are read out or
 // writes them down for the staff member.
 const (
 	GeneratedPasswordLength = 12

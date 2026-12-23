@@ -68,7 +68,7 @@ export function SettingsScreen() {
 						<Txt v="name">{user.name}</Txt>
 						<Txt v="muted">{user.email}</Txt>
 					</View>
-					<Pill label={user.role === "admin" ? "Admin" : "Staff"} tone="accent" />
+					<Pill label="Staff" tone="accent" />
 				</Card>
 				<Menu
 					title="Business"
@@ -89,7 +89,8 @@ export function SettingsScreen() {
 						</Txt>
 					</ListRow>
 				</Card>
-				<Txt v="caption" align="center" style={{ marginTop: 4 }}>
+				{/* a long press opens Developer tools, which asks for the DevTools PIN set in the CloudHouse console */}
+				<Txt v="caption" align="center" style={{ marginTop: 4 }} onLongPress={() => router.push("/settings/developer")}>
 					Cloudhouse Transport · version {Constants.expoConfig?.version ?? "1.0.0"}
 				</Txt>
 			</ScrollPage>
