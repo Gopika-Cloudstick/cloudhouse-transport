@@ -29,7 +29,7 @@ export function ReasonField({ value, onChange, required, error }: ReasonFieldPro
       )}
       <span className="sa-hint">
         {required
-          ? "Creating, suspending or re-tiering a business always records why."
+          ? "Creating or suspending a business always records why."
           : "This action is audited either way; a reason is recorded only if you give one."}
       </span>
     </div>

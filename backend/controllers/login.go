@@ -70,11 +70,14 @@ type SessionBusiness struct {
 	TaxLabel         string     `json:"tax_label"`
 	TaxIDLabel       string     `json:"tax_id_label"`
 	LogoUpdatedAt    *time.Time `json:"logo_updated_at"`
+	// Brand is the business's look, set by CloudHouse in the console: the app's accent and top bar, and the invoice
+	// letterhead. An empty colour means the default CloudHouse Transport look.
+	Brand models.Brand `json:"brand"`
 }
 
 func sessionUser(user models.User, business models.Business, on map[string]bool) SessionUser {
 	info := SessionBusiness{ID: business.ID, Name: business.Name, Code: business.Code, Status: business.Status, Currency: business.Currency,
-		Timezone: business.Timezone, LogoUpdatedAt: business.LogoUpdatedAt, TaxLabel: "VAT", TaxIDLabel: "TRN", CurrencyDecimals: 2}
+		Timezone: business.Timezone, LogoUpdatedAt: business.LogoUpdatedAt, Brand: business.Brand, TaxLabel: "VAT", TaxIDLabel: "TRN", CurrencyDecimals: 2}
 	if currency, ok := common.LookupCurrency(business.Currency); ok {
 		info.CurrencySymbol, info.CurrencyName, info.CurrencyMajor, info.CurrencyMinor, info.CurrencyDecimals =
 			currency.Symbol, currency.Name, currency.MajorName, currency.MinorName, currency.Decimals
@@ -120,7 +123,7 @@ func Login(c echo.Context) error {
 	return c.JSON(http.StatusOK, echo.Map{
 		"success": true,
 		"message": "Signed in successfully",
-		"data":    echo.Map{"token": token, "user": sessionUser(user, business, auth.EffectiveModules(business.ID))},
+		"data":    echo.Map{"token": token, "user": sessionUser(user, business, auth.LoadModules(business.ID))},
 	})
 }
 

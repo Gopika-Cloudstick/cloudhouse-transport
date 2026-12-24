@@ -18,7 +18,6 @@ import { StatusPill } from "../ui/Status"
 import { LIFECYCLE, LifecycleDialog, OverviewTab, lifecycleActions, type LifecycleAction, type OverviewChange } from "./business/OverviewTab"
 import { UsersTab } from "./business/UsersTab"
 import { SettingsTab } from "./business/SettingsTab"
-import { BrandingTab } from "./business/BrandingTab"
 import { BusinessActivity } from "./ActivityPage"
 import { SupportTab } from "./support/SupportSessions"
 import { Modal } from "../ui/Dialogs"
@@ -40,9 +39,9 @@ const TABS = [
 ] as const
 
 type TabKey = (typeof TABS)[number]["id"]
-type Dialog = "settings" | "logo" | "billing" | "data"
+type Dialog = "settings" | "billing" | "data"
 
-const DIALOG_TITLE: Record<Dialog, string> = { settings: "Invoice & tax", logo: "Logo", billing: "Billing", data: "Export & deletion" }
+const DIALOG_TITLE: Record<Dialog, string> = { settings: "Invoice & tax", billing: "Billing", data: "Export & deletion" }
 
 /** One business, opened from its row on the Businesses page, on the layout of the other CloudHouse consoles: the toolbar
  * (back · identity · Login as… · Edit details · Actions) in the frame's detail bar, then Overview, Users, Support access
@@ -86,19 +85,21 @@ export function BusinessDetailPage() {
 	const { business } = detail
 	const editable = business.status !== "archived"
 	const supportOpen = business.status === "active" && !business.deletion_requested_at
-	const edit = (step: "profile" | "modules" = "profile") => openWizard(detail, step, toast.success)
-	const change = (what: OverviewChange) => (what === "profile" || what === "modules" ? edit(what) : what === "users" ? openTab("users") : setDialog(what))
+	const edit = (step: "profile" | "modules" | "branding" = "profile") => openWizard(detail, step, toast.success)
+	// the brand (colours and logo) is changed in the wizard's Branding step, as in POS
+	const change = (what: OverviewChange) =>
+		what === "profile" || what === "modules" || what === "branding" ? edit(what) : what === "users" ? openTab("users") : setDialog(what)
 	const demo = isDemo(business)
 	const actions: ActionItem[] = [
-		// as POS's menu: the plan first, then the demo's own steps, then suspend / archive, then the data
-		...(server.billing ? [{ label: "Change plan", onClick: () => setDialog("billing"), disabled: !editable }] : []),
+		// as POS's menu: billing first, then the demo's own steps, then suspend / archive, then the data
+		...(server.billing ? [{ label: "Billing", onClick: () => setDialog("billing"), disabled: !editable }] : []),
 		...(demo
 			? [
 					{ label: "Extend demo", onClick: () => setDemoDialog("extend"), disabled: !editable },
 					{ label: "Convert to production", onClick: () => setDemoDialog("convert"), tone: "primary" as const, disabled: !editable },
 				]
 			: []),
-		// as POS: Suspend / Reactivate sits with the plan in plain text, and one divider leads into the destructive actions in red
+		// as POS: Suspend / Reactivate sits with billing in plain text, and one divider leads into the destructive actions in red
 		...lifecycleActions(business.status)
 			.filter((action) => action !== "archive")
 			.map((action) => ({ label: LIFECYCLE[action].label, onClick: () => setLifecycle(action) })),
@@ -161,7 +162,6 @@ export function BusinessDetailPage() {
 			{dialog && (
 				<Modal
 					title={DIALOG_TITLE[dialog]}
-					wide={dialog !== "logo"}
 					onClose={() => setDialog(null)}
 					foot={
 						<>
@@ -174,8 +174,7 @@ export function BusinessDetailPage() {
 				>
 					<div className="sa-modal-embed">
 						{dialog === "settings" && <SettingsTab businessId={id} />}
-						{dialog === "logo" && <BrandingTab business={business} />}
-						{dialog === "billing" && <BillingTab businessId={id} />}
+						{dialog === "billing" && <BillingTab businessId={id} currency={business.currency} />}
 						{dialog === "data" && <DangerTab business={business} onDeleted={() => navigate("/")} />}
 					</div>
 				</Modal>

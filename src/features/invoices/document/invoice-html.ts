@@ -1,4 +1,5 @@
 import { locale } from "@/core/locale"
+import type { BusinessBrand } from "@/core/types/auth-types"
 import type { Invoice } from "@/core/types/invoice-types"
 import type { CompanyDetails } from "@/core/types/setting-types"
 import { currencyCode, customerPersonName, formatMoney } from "@/core/utils/format"
@@ -7,7 +8,10 @@ import { invoiceHasVat } from "@/core/utils/invoice-vat"
 
 // The invoice document: one HTML page used for the preview, the PDF and printing. It follows the company's tax invoice
 // template: a boxed header (seller and dates, buyer and number), a fully ruled item table with the totals and the amount
-// in words under it, then the notes and bank details. Black on white only, so it prints the same on any printer.
+// in words under it, then the notes and bank details. Black on white only, so it prints the same on any printer, unless
+// CloudHouse has given the business a brand in the Super Admin console: then a letterhead arranged as set there (logo,
+// short name, subtitle) heads the page, the title, column headings and total are in its colours, and its font and text
+// size are used.
 
 /** Arimo has the same letter widths as Arial, which phones do not have, so lines break the same on every phone. */
 export interface DocumentFonts {
@@ -25,6 +29,74 @@ export interface DocumentOptions {
 	scale?: number
 	/** The business's logo as a data: URI (PNG, JPEG or WEBP checked by the server), printed above the seller. */
 	logo?: string
+	/** The business's brand from the session (see the top of this file); none keeps the black-on-white invoice. */
+	brand?: BusinessBrand | null
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/
+
+/** The fonts a brand can choose (the same keys as the console's Typography and the server's list). */
+const BRAND_FONTS: Record<string, string> = {
+	arimo: "Arimo,Arial,Helvetica,sans-serif",
+	system: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',
+	serif: 'Georgia,"Times New Roman",serif',
+}
+const FONT_SCALES: Record<string, number> = { compact: 0.92, default: 1, comfortable: 1.08 }
+
+type HeaderItem = "logo" | "title" | "sub"
+type HeaderNode = { dir: "row" | "col"; children: (HeaderItem | HeaderNode)[] }
+interface HeaderLayout {
+	tree: HeaderNode
+	align: "start" | "center" | "spread"
+	pad: "compact" | "normal" | "roomy"
+	logoShape: "square" | "wide"
+	logoWidth: number
+	titleSize: number
+	subSize: number
+}
+
+/** The console's classic header: the logo beside the name, the subtitle under the name. */
+const CLASSIC: HeaderLayout = { tree: { dir: "row", children: ["logo", { dir: "col", children: ["title", "sub"] }] }, align: "start", pad: "normal", logoShape: "square", logoWidth: 48, titleSize: 0, subSize: 0 }
+
+/** The stored header arrangement (the console's kit headerLayout, checked by the server); anything unexpected is the classic one. */
+export function parseLetterhead(raw: string | undefined): HeaderLayout {
+	if (!raw) return CLASSIC
+	try {
+		const o = JSON.parse(raw) as Record<string, unknown>
+		const node = (v: unknown, depth: number): HeaderItem | HeaderNode | null => {
+			if (v === "logo" || v === "title" || v === "sub") return v
+			const n = v as { dir?: unknown; children?: unknown }
+			if (depth > 6 || !n || (n.dir !== "row" && n.dir !== "col") || !Array.isArray(n.children)) return null
+			const children = n.children.map((c) => node(c, depth + 1))
+			return children.every((c) => c !== null) ? { dir: n.dir, children: children as (HeaderItem | HeaderNode)[] } : null
+		}
+		const tree = node(o.tree, 0)
+		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && v >= min && v <= max ? v : fallback)
+		const pick = <T extends string>(v: unknown, set: T[], fallback: T): T => (set.includes(v as T) ? (v as T) : fallback)
+		if (!tree || typeof tree === "string") return CLASSIC
+		return {
+			tree,
+			align: pick(o.align, ["start", "center", "spread"], "start"),
+			pad: pick(o.pad, ["compact", "normal", "roomy"], "normal"),
+			logoShape: pick(o.logoShape, ["square", "wide"], "square"),
+			logoWidth: num(o.logoWidth, 24, 212, 48),
+			titleSize: num(o.titleSize, 10, 40, 0),
+			subSize: num(o.subSize, 6, 16, 0),
+		}
+	} catch {
+		return CLASSIC
+	}
+}
+
+/** The brand's colours when it has a complete set (an older server, or no colour chosen, keeps black on white). */
+function brandColours(brand: BusinessBrand | null | undefined) {
+	const r = brand?.color ? brand.resolved : undefined
+	return r && [r.brand, r.nav, r.nav_fg, r.on_brand].every((c) => HEX.test(c)) ? r : null
+}
+
+/** Whether the business's brand changes the invoice at all. */
+function branded(brand: BusinessBrand | null | undefined): brand is BusinessBrand {
+	return !!brand && (!!brandColours(brand) || !!brand.header_layout || !!brand.short_name || !!brand.tagline)
 }
 
 /** The tax wording printed on the invoice: the business's own, or the locale's. */
@@ -66,6 +138,25 @@ function companyPhone(value: string): string {
 function dueDate(invoice: Invoice): string {
 	const due = formatInvoiceDate(invoice.due_date)
 	return !due || due === formatInvoiceDate(invoice.issue_date) ? "On receipt" : due
+}
+
+/** The letterhead: the logo, the short name (or the company name) and the subtitle, arranged as in the console's Header section. */
+function letterhead(company: CompanyDetails, logo: string, brand: BusinessBrand): string {
+	const layout = parseLetterhead(brand.header_layout)
+	const title = brand.short_name?.trim() || company.company_name || ""
+	const sub = (brand.tagline ?? "").trim()
+	const shown = (item: HeaderItem) => (item === "logo" ? !!logo : item === "sub" ? !!sub : !!title)
+	const backing = brand.logo_display === "light-pad" || brand.logo_display === "dark-pad" ? ` ${brand.logo_display}` : ""
+	const render = (child: HeaderItem | HeaderNode): string => {
+		if (typeof child === "string") {
+			if (!shown(child)) return ""
+			if (child === "logo") return `<img class="lh-logo ${layout.logoShape}${backing}" src="${logo}" alt="">`
+			return child === "title" ? `<div class="lh-title">${e(title)}</div>` : `<div class="lh-sub">${e(sub)}</div>`
+		}
+		const inner = child.children.map(render).join("")
+		return inner ? `<div class="lh-${child.dir}">${inner}</div>` : ""
+	}
+	return `<div class="lh" data-align="${layout.align}" data-pad="${layout.pad}">${render(layout.tree)}</div>`
 }
 
 function header(invoice: Invoice, company: CompanyDetails, logo: string): string {
@@ -114,7 +205,7 @@ function table(invoice: Invoice, company: CompanyDetails): string {
 <thead><tr><th>SL. No</th><th>Description</th><th>Quantity (Nos)</th><th>Unit Price (${code})</th><th>Discount</th><th>${tax} Rate</th><th>Taxable value (${code})</th><th>${tax} Amount (${code})</th><th>Gross Amount (${code})</th></tr></thead>
 <tbody>${rows}${fillRow}</tbody>
 </table>
-<table class="totals">${columns}<tbody>${total("Taxable Amount", formatMoney(invoice.subtotal))}${total(`Total ${tax}`, formatMoney(invoice.tax_total))}${less}${total(deductions.length > 0 ? "Net Payable Amount" : `Total Including ${tax}`, formatMoney(invoice.total), "strong")}<tr class="strong"><td class="r" colspan="2">In Words</td><td class="c" colspan="7">${e(amountInWords(invoice.total))}</td></tr></tbody>
+<table class="totals">${columns}<tbody>${total("Taxable Amount", formatMoney(invoice.subtotal))}${total(`Total ${tax}`, formatMoney(invoice.tax_total))}${less}${total(deductions.length > 0 ? "Net Payable Amount" : `Total Including ${tax}`, formatMoney(invoice.total), "strong grand")}<tr class="strong"><td class="r" colspan="2">In Words</td><td class="c" colspan="7">${e(amountInWords(invoice.total))}</td></tr></tbody>
 </table>`
 }
 
@@ -129,7 +220,31 @@ function footer(invoice: Invoice, company: CompanyDetails): string {
 	return `<div class="after">${text("Payment terms:", invoice.payment_terms, "terms")}${text("Notes:", invoice.notes)}<p>Please make all cheques payable to:</p><div class="bank">${bank}</div>${note}<p class="generated">This is an electronically generated invoice which does not require a signature or company stamp</p></div>`
 }
 
-function styles({ fonts, target, scale = 1 }: DocumentOptions): string {
+/** The letterhead and colour rules of a branded invoice (see the top of this file). */
+function brandStyles(brand: BusinessBrand, u: (px: number) => string): string {
+	const c = brandColours(brand)
+	const layout = parseLetterhead(brand.header_layout)
+	const font = BRAND_FONTS[brand.font_family] ?? BRAND_FONTS.arimo
+	const k = FONT_SCALES[brand.font_scale] ?? 1
+	const pad = { compact: [10, 14], normal: [16, 18], roomy: [24, 22] }[layout.pad]
+	const gap = { compact: 8, normal: 12, roomy: 16 }[layout.pad]
+	const justify = { start: "flex-start", center: "center", spread: "space-between" }[layout.align]
+	const logoHeight = layout.logoShape === "wide" ? layout.logoWidth / 2.4 : layout.logoWidth
+	return `body{font-family:${font};font-size:${u(11 * k)}}
+h1{font-size:${u(20 * k)}${c ? `;color:${c.brand}` : ""}}
+.lh{display:flex;justify-content:${justify};align-items:center;margin-bottom:${u(12)};padding:${u(pad[0])} ${u(pad[1])};border-radius:${u(8)};${c ? `background:${c.nav};color:${c.nav_fg}` : `border:${u(1)} solid #222;color:#111`};break-inside:avoid;page-break-inside:avoid}
+.lh-row{display:flex;flex-direction:row;align-items:center;gap:${u(gap)};${layout.align === "spread" ? "flex:1;justify-content:space-between" : ""}}
+.lh-col{display:flex;flex-direction:column;gap:${u(2)};${layout.align === "center" ? "align-items:center;text-align:center" : ""}}
+.lh-title{font-weight:700;letter-spacing:.04em;line-height:1.2;font-size:${u(layout.titleSize || 20 * k)}}
+.lh-sub{text-transform:uppercase;letter-spacing:.1em;white-space:pre-line;line-height:1.35;opacity:.7;font-size:${u(layout.subSize || 9.5 * k)}}
+.lh-logo{display:block;width:${u(layout.logoWidth)};max-height:${u(logoHeight)};object-fit:contain;border-radius:${u(6)}}
+.lh-logo.light-pad,.lh-logo.dark-pad{padding:${u(layout.logoWidth * 0.08)};box-sizing:content-box}
+.lh-logo.light-pad{background:#fff}
+.lh-logo.dark-pad{background:rgba(0,0,0,.72)}
+${c ? `th{background:${c.brand};color:${c.on_brand}}\n.totals tr.grand td{background:${c.brand};color:${c.on_brand}}` : ""}`
+}
+
+function styles({ fonts, target, scale = 1, brand }: DocumentOptions): string {
 	const u = (px: number) => `${Math.round(px * scale * 1000) / 1000}px`
 	const face = (data: string, weight: number, style: string) => `@font-face{font-family:Arimo;font-weight:${weight};font-style:${style};src:url(data:font/ttf;base64,${data}) format("truetype")}`
 	const screen = target === "screen"
@@ -180,13 +295,14 @@ tr{break-inside:avoid;page-break-inside:avoid}
 .generated{font-weight:700;font-style:italic}
 .note{margin-bottom:${u(10)};white-space:pre-wrap;overflow-wrap:anywhere}
 .logo{display:block;max-width:${u(180)};max-height:${u(60)};margin-bottom:${u(6)};object-fit:contain}
-.cancelled{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);padding:0 ${u(24)};border:${u(6)} solid rgba(0,0,0,.14);color:rgba(0,0,0,.14);font-size:${u(72)};line-height:1.3;font-weight:700;letter-spacing:${u(4)};white-space:nowrap}`
+.cancelled{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);padding:0 ${u(24)};border:${u(6)} solid rgba(0,0,0,.14);color:rgba(0,0,0,.14);font-size:${u(72)};line-height:1.3;font-weight:700;letter-spacing:${u(4)};white-space:nowrap}
+${branded(brand) ? brandStyles(brand, u) : ""}`
 }
 
 export function buildInvoiceHtml(invoice: Invoice, company: CompanyDetails, options: DocumentOptions): string {
 	return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="${options.target === "screen" ? "width=794" : "width=device-width, initial-scale=1"}"><title>${e(invoice.invoice_number)}</title><style>${styles(options)}</style></head><body><div class="sheet">
-${invoice.status === "cancelled" ? '<div class="cancelled">CANCELLED</div>' : ""}<h1>TAX INVOICE</h1>
-${header(invoice, company, safeLogo(options.logo))}
+${invoice.status === "cancelled" ? '<div class="cancelled">CANCELLED</div>' : ""}${branded(options.brand) ? letterhead(company, safeLogo(options.logo), options.brand) : ""}<h1>TAX INVOICE</h1>
+${header(invoice, company, branded(options.brand) ? "" : safeLogo(options.logo))}
 ${table(invoice, company)}
 ${footer(invoice, company)}
 </div></body></html>`

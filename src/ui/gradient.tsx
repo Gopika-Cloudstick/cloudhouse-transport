@@ -6,6 +6,7 @@ import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-nat
 
 import { gradients, TOP_FADE_HEIGHT } from "@/theme/theme"
 import type { GradientKind } from "@/theme/theme"
+import { useAccent } from "@/theme/brand"
 
 /** Safe in an SVG id: React's useId returns colons. */
 function useSvgId(): string {
@@ -55,14 +56,16 @@ export function Gradient({ kind = "brand", style, children }: GradientProps) {
 	)
 }
 
-/** A dark gradient for the big cards: the base colour with violet, magenta and a little amber bleeding in from the top right. */
+/** A dark gradient for the big cards: the base colour with violet, magenta and a little amber bleeding in from the top right (a
+ * branded business's own colours instead, see theme/brand.ts). */
 export function Glow({ base }: { base: string }) {
 	const id = useSvgId()
 	const { width, height, onLayout } = useSize()
+	const glow = useAccent().glow
 	const spots = [
-		{ name: "v", cx: width * 0.72, cy: -height * 0.08, r: width * 0.75, color: "#4F52CA", opacity: 0.75 },
-		{ name: "m", cx: width * 0.98, cy: height * 0.05, r: width * 0.5, color: "#E1107C", opacity: 0.4 },
-		{ name: "o", cx: width * 1.02, cy: height * 0.42, r: width * 0.34, color: "#F3A21E", opacity: 0.2 },
+		{ name: "v", cx: width * 0.72, cy: -height * 0.08, r: width * 0.75, color: glow[0], opacity: 0.75 },
+		{ name: "m", cx: width * 0.98, cy: height * 0.05, r: width * 0.5, color: glow[1], opacity: 0.4 },
+		{ name: "o", cx: width * 1.02, cy: height * 0.42, r: width * 0.34, color: glow[2], opacity: 0.2 },
 	]
 	return (
 		<View pointerEvents="none" onLayout={onLayout} style={[StyleSheet.absoluteFill, { backgroundColor: base }]}>
@@ -128,17 +131,18 @@ export function TopFade({ color, height = TOP_FADE_HEIGHT }: { color: string; he
 }
 
 /**
- * The logo gradient laid out to loop (violet, magenta, amber, magenta, violet) across a width twice the window that shows it, so the window can
- * slide along it and the colour appears to flow. Drawn at a fixed pixel size, so it is not redrawn while it moves.
+ * The logo gradient laid out to loop (violet, magenta, amber, magenta, violet; a branded business's own colours instead) across a width twice the
+ * window that shows it, so the window can slide along it and the colour appears to flow. Drawn at a fixed pixel size, so it is not redrawn while it moves.
  */
 export function FlowGradient({ width, height }: { width: number; height: number }) {
 	const id = useSvgId()
+	const flow = useAccent().flow
 	const stops = [
-		[0, "#4F52CA"],
-		[0.29, "#E1107C"],
-		[0.5, "#F3A21E"],
-		[0.71, "#E1107C"],
-		[1, "#4F52CA"],
+		[0, flow[0]],
+		[0.29, flow[1]],
+		[0.5, flow[2]],
+		[0.71, flow[3]],
+		[1, flow[4]],
 	] as const
 	return (
 		<Svg width={width} height={height}>

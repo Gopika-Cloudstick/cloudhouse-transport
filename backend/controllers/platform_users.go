@@ -98,9 +98,6 @@ func CreateBusinessUser(c echo.Context) error {
 		return WriteAudit(tx, c, AuditEntry{Action: AuditUserCreate, Business: &business,
 			After: echo.Map{"user_id": user.ID, "email": user.Email, "name": user.Name, "role": user.Role}})
 	})
-	if response, limited := planLimitResponse(c, err); limited {
-		return response
-	}
 	if err != nil {
 		if emailTaken(input.Email, 0) {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with this email already exists"})
@@ -155,9 +152,6 @@ func SetBusinessUserStatus(c echo.Context) error {
 	})
 	if errors.Is(err, errLastStaff) {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This is the business's last active staff member. Add or activate another staff member first"})
-	}
-	if response, limited := planLimitResponse(c, err); limited {
-		return response
 	}
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't change the user, please try again"})

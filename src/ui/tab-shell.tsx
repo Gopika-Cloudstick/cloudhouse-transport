@@ -8,6 +8,10 @@ import type { SharedValue } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { colors, fonts, MAX_WIDTH, SCREEN_PADDING, TAB_HEADER_HEIGHT, TAB_LOGO_HEIGHT } from "@/theme/theme"
+import { logoBacking, logoShape, useAccent, useBrand } from "@/theme/brand"
+import { useBusinessLogo } from "@/hooks/queries"
+import { useAppSelector } from "@/store/store"
+import { initials } from "./controls"
 import { FlowGradient, TopFade } from "./gradient"
 import { Icon } from "./icon"
 import type { IconName } from "./icon"
@@ -225,7 +229,7 @@ export function TabShell({ pages, index, onSelect }: Props) {
 				<View style={styles.body} collapsable={false}>
 					{/* the logo is the shell's own: one place on every page, never moving or fading */}
 					<View style={styles.logoBar}>
-						<Image source={require("../../assets/logo.png")} style={styles.logo} contentFit="contain" accessibilityLabel="Cloudhouse Transport" />
+						<TopLogo />
 						{pages.map((page, i) => (page.corner ? <CornerLayer key={page.key} corner={page.corner} i={i} progress={progress} from={from} to={to} live={i === index} /> : null))}
 					</View>
 					{/* fixed: the headers do not slide, they fade into one another */}
@@ -378,6 +382,7 @@ function Dock({ pages, progress, from, to, onPress }: TripProps & { pages: Shell
  * the name moves straight up as it arrives, after a left swipe (forward) straight down. Only the pages the trip starts and ends on show a name.
  */
 function PillLabel({ title, i, extra, progress, from, to }: { title: string; i: number; extra: number } & TripProps) {
+	const onAccent = useAccent().onAccent
 	const style = useAnimatedStyle(() => {
 		const f = from.get()
 		const t = to.get()
@@ -389,7 +394,7 @@ function PillLabel({ title, i, extra, progress, from, to }: { title: string; i: 
 	})
 	return (
 		<Animated.View pointerEvents="none" style={[styles.label, style]}>
-			<Txt v="label" color="#FFFFFF" numberOfLines={1} maxFontSizeMultiplier={1.15} style={{ fontFamily: fonts.bold }}>
+			<Txt v="label" color={onAccent} numberOfLines={1} maxFontSizeMultiplier={1.15} style={{ fontFamily: fonts.bold }}>
 				{title}
 			</Txt>
 		</Animated.View>
@@ -406,6 +411,7 @@ interface ItemProps {
 
 /** One dock item: its icon travels with the pill (centred when idle, at the pill's left when active), and its tap area follows it. */
 function DockItem({ page, i, extra, progress, onPress }: ItemProps) {
+	const onAccent = useAccent().onAccent
 	const area = useAnimatedStyle(() => {
 		const p = progress.get()
 		return { left: itemLeft(p, i, extra), width: ITEM + extra * weight(p, i) }
@@ -425,7 +431,7 @@ function DockItem({ page, i, extra, progress, onPress }: ItemProps) {
 					<Icon name={page.icon} size={22} color={colors.tabIdle} />
 				</Animated.View>
 				<Animated.View style={[StyleSheet.absoluteFill, on]}>
-					<Icon name={page.icon} size={22} color="#FFFFFF" />
+					<Icon name={page.icon} size={22} color={onAccent} />
 				</Animated.View>
 			</Animated.View>
 			<Animated.View style={[styles.area, area]}>
@@ -435,7 +441,42 @@ function DockItem({ page, i, extra, progress, onPress }: ItemProps) {
 	)
 }
 
+/**
+ * The logo at the top of every tab: the business's own when CloudHouse has given it one in the Super Admin console (drawn with the backing and shape
+ * chosen there), its initials in its colours when "Letters avatar" is on and it has no logo, else the Cloudhouse Transport logo.
+ */
+function TopLogo() {
+	const brand = useBrand()
+	const accent = useAccent()
+	const name = useAppSelector((state) => state.auth.user?.business?.name ?? "")
+	const logo = useBusinessLogo().data
+	const label = brand?.short_name || name
+	if (logo) {
+		const backing = logoBacking(brand)
+		const wide = logoShape(brand) === "wide"
+		return (
+			<View style={[styles.brandLogo, wide ? styles.brandLogoWide : styles.brandLogoSquare, backing ? { backgroundColor: backing, padding: 4 } : null]}>
+				<Image source={{ uri: logo }} style={styles.brandLogoImage} contentFit="contain" accessibilityLabel={label || "Business logo"} />
+			</View>
+		)
+	}
+	if (brand?.logo_avatar && accent.branded) {
+		return (
+			<View accessible accessibilityLabel={label} style={[styles.brandLogo, styles.brandLogoSquare, { backgroundColor: accent.accent, alignItems: "center", justifyContent: "center" }]}>
+				<Txt v="label" color={accent.onAccent} style={{ fontFamily: fonts.bold }} maxFontSizeMultiplier={1}>
+					{initials(label)}
+				</Txt>
+			</View>
+		)
+	}
+	return <Image source={require("../../assets/logo.png")} style={styles.logo} contentFit="contain" accessibilityLabel="Cloudhouse Transport" />
+}
+
 const styles = StyleSheet.create({
+	brandLogo: { height: 37, borderRadius: 10, overflow: "hidden" },
+	brandLogoSquare: { width: 37 },
+	brandLogoWide: { width: 120 },
+	brandLogoImage: { width: "100%", height: "100%" },
 	shell: { flex: 1, backgroundColor: colors.ground },
 	body: { flex: 1 },
 	// marginTop: room below the status bar, so the 44-high account circle on Home does not touch it

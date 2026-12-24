@@ -12,9 +12,25 @@ export function setSignedOutHandler(handler: () => void) {
 	onSignedOut = handler
 }
 
+// The optional reason of a save that makes several changes (the business wizard's "Reason (optional)"): sent with each
+// change of that save, and recorded by the server on every audit row (backend AuditReasonHeader).
+let auditReason = ""
+
+/** Runs `save` with `reason` recorded in the audit log for each change it makes; an empty reason records none. */
+export async function withAuditReason<T>(reason: string, save: () => Promise<T>): Promise<T> {
+	auditReason = reason.trim().replace(/\s+/g, " ").slice(0, 500)
+	try {
+		return await save()
+	} finally {
+		auditReason = ""
+	}
+}
+
 http.interceptors.request.use((config) => {
 	const session = readSession()
 	if (session) config.headers.set("Authorization", `Bearer ${session.token}`)
+	// only on changes: a read made meanwhile (a list refreshing) is not part of the save
+	if (auditReason && config.method && config.method.toLowerCase() !== "get") config.headers.set("X-Audit-Reason", encodeURIComponent(auditReason))
 	return config
 })
 

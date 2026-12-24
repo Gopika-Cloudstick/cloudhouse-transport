@@ -76,7 +76,7 @@ func SupportLogin(c echo.Context) error {
 		return refuse(auth.EndedByPlatform)
 	}
 	_ = auth.SupportAudit(config.DB, session, auth.AuditSupportStart, "", c.RealIP(), c.Request().UserAgent(), map[string]interface{}{"expires_at": session.ExpiresAt})
-	row := sessionUser(user, business, auth.EffectiveModules(business.ID))
+	row := sessionUser(user, business, auth.LoadModules(business.ID))
 	row.Impersonation = sessionSupport(session)
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Support session started", "data": echo.Map{"token": token, "user": row}})
 }

@@ -15,7 +15,6 @@ import { SupportBanner, SupportSessionsTable } from "../pages/support/SupportSes
 import { writeSession } from "../auth/storage"
 import { DangerTab, confirmable, deletionProblems } from "../pages/business/DangerTab"
 import type { Business, BusinessDeletion, BusinessExport, BillingOverview, Charge } from "../api/types"
-import { PlansPage, planProblems } from "../pages/billing/PlansPage"
 import { BillingTab, PaymentDialog } from "../pages/billing/BillingTab"
 import { Button } from "../ui/Form"
 import { formatDate, formatDateTime } from "../ui/Status"
@@ -49,14 +48,12 @@ const api = vi.hoisted(() => ({
 	requestDeletion: vi.fn(),
 	cancelDeletion: vi.fn(),
 	confirmDeletion: vi.fn(),
-	plans: vi.fn(),
-	createPlan: vi.fn(),
-	updatePlan: vi.fn(),
-	deletePlan: vi.fn(),
 	uploadLogo: vi.fn(),
+	saveBrand: vi.fn(),
+	removeLogo: vi.fn(),
 	logoBlob: vi.fn(),
 	billing: vi.fn(),
-	assignPlan: vi.fn(),
+	saveSubscription: vi.fn(),
 	setSubscriptionStatus: vi.fn(),
 	createCharge: vi.fn(),
 	cancelCharge: vi.fn(),
@@ -78,6 +75,22 @@ const api = vi.hoisted(() => ({
 	convertDemo: vi.fn(),
 }))
 vi.mock("../api/platform", () => ({ platformApi: api }))
+
+/** jsdom loads no images: the kit's logo picker waits for one, so pictures "load" at this size. */
+function stubImages(width: number, height: number) {
+	URL.createObjectURL = vi.fn(() => "blob:logo")
+	URL.revokeObjectURL = vi.fn()
+	class LoadedImage {
+		naturalWidth = width
+		naturalHeight = height
+		onload: (() => void) | null = null
+		onerror: (() => void) | null = null
+		set src(_: string) {
+			setTimeout(() => this.onload?.(), 0)
+		}
+	}
+	vi.stubGlobal("Image", LoadedImage)
+}
 
 const admin = { id: 1, name: "Ops", email: "ops@cloudhouse.test", is_active: true, last_login_at: null, created_at: "2026-12-22T10:00:00Z" }
 const currencies = [
@@ -184,6 +197,8 @@ describe("create business", () => {
 		expect(screen.getByRole("heading", { name: "New business" })).toBeInTheDocument()
 		await userEvent.click(screen.getByRole("button", { name: "Next" }))
 		expect(screen.getByText("Business name is mandatory")).toBeInTheDocument()
+		// the first field in red is brought into view with the cursor in it
+		await waitFor(() => expect(screen.getByLabelText(/Business name/)).toHaveFocus())
 		// in create mode a step not reached yet cannot be jumped to
 		expect(screen.getByRole("button", { name: /Review/ })).toBeDisabled()
 		await userEvent.type(screen.getByLabelText(/Business name/), "Gulf Haulage")
@@ -213,20 +228,78 @@ describe("create business", () => {
 		api.uploadLogo.mockResolvedValue({})
 		renderPage(<BusinessWizard detail={null} onClose={() => {}} onOpenBusiness={() => {}} />)
 		await userEvent.type(screen.getByLabelText(/Business name/), "Gulf Haulage")
+		await userEvent.type(screen.getByLabelText(/Short name/), "GULF HAUL")
 		await userEvent.click(screen.getByRole("button", { name: "Next" }))
-		URL.createObjectURL = vi.fn(() => "blob:logo")
-		URL.revokeObjectURL = vi.fn()
+		stubImages(320, 100)
 		const logo = new File(["png"], "logo.png", { type: "image/png" })
-		await userEvent.upload(screen.getByLabelText("Choose a logo"), logo)
+		await userEvent.upload(screen.getByLabelText("Upload"), logo)
+		// the kit's editor shows the picked logo and makes a wide logo's header stacked
+		expect(await screen.findByText("logo.png")).toBeInTheDocument()
 		await userEvent.click(screen.getByRole("button", { name: "Next" })) // modules
 		await userEvent.click(screen.getByRole("button", { name: "Next" }))
 		await userEvent.type(screen.getByLabelText(/^Name/), "Owner")
 		await userEvent.type(screen.getByLabelText(/^Email/), "owner@example.com")
 		await userEvent.click(screen.getByRole("button", { name: "Next" }))
 		expect(screen.getByText("logo.png")).toBeInTheDocument()
+		expect(screen.getByText("GULF HAUL")).toBeInTheDocument()
+		// POS's Review step: what creating does, and an optional reason for the audit log
+		expect(screen.getByText(/all in one go/)).toBeInTheDocument()
+		expect(screen.getByText("Reason (optional)")).toBeInTheDocument()
 		await userEvent.click(screen.getByRole("button", { name: "Create business" }))
 		expect(await screen.findByTestId("one-time-password")).toBeInTheDocument()
 		expect(api.uploadLogo).toHaveBeenCalledWith(7, logo)
+		// the default colours are not stored (the app keeps its own); the short name and the wide-logo header are
+		const brand = api.createBusiness.mock.calls[0][0].brand
+		expect(brand).toMatchObject({ color: "", short_name: "GULF HAUL", font_family: "arimo", font_scale: "default", logo_display: "transparent" })
+		expect(JSON.parse(brand.header_layout)).toMatchObject({ logoShape: "wide", tree: { dir: "col", children: ["logo", "title", "sub"] } })
+	})
+	it("refuses a logo over 1 MB on the Branding step and lets it be removed", async () => {
+		writeSession("t", 3600)
+		api.session.mockResolvedValue({ admin, currencies })
+		api.moduleCatalog.mockResolvedValue([])
+		renderPage(<BusinessWizard detail={null} onClose={() => {}} onOpenBusiness={() => {}} />)
+		await userEvent.type(screen.getByLabelText(/Business name/), "Gulf Haulage")
+		await userEvent.click(screen.getByRole("button", { name: "Next" }))
+		stubImages(100, 100)
+		await userEvent.upload(screen.getByLabelText("Upload"), new File([new Uint8Array(1024 * 1024 + 1)], "big.png", { type: "image/png" }))
+		expect(await screen.findByText("big.png")).toBeInTheDocument()
+		await userEvent.click(screen.getByRole("button", { name: "Next" }))
+		expect(screen.getByText(/The logo can be up to 1 MB/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole("button", { name: "Remove logo" }))
+		expect(screen.getByText("No logo")).toBeInTheDocument()
+		// the message was about that file, so it goes with it
+		expect(screen.queryByText(/The logo can be up to 1 MB/)).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole("button", { name: "Next" }))
+		expect(screen.getByRole("heading", { name: "New business" })).toBeInTheDocument()
+		expect(screen.queryByText(/The logo can be up to 1 MB/)).not.toBeInTheDocument()
+	})
+	it("saves a changed primary colour with the colours the preview shows", async () => {
+		writeSession("t", 3600)
+		api.session.mockResolvedValue({ admin, currencies })
+		api.moduleCatalog.mockResolvedValue([])
+		api.saveBrand.mockResolvedValue({})
+		const detail = {
+			business: { id: 5, name: "Gulf Haulage", code: "gulf", status: "active", contact_name: "", contact_email: "", contact_phone: "", address: "", country: "AE", currency: "AED", timezone: "Asia/Dubai", logo_updated_at: null, brand: { color: "#1d4ed8", font_family: "serif" } },
+			settings: { tax_label: "VAT", tax_id_label: "TRN", invoice_prefix: "INV" },
+			stats: { invoices: 0, expenses: 0 },
+			modules: [],
+		} as unknown as BusinessDetail
+		renderPage(<BusinessWizard detail={detail} openAt="review" onClose={() => {}} onOpenBusiness={() => {}} />)
+		expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
+		expect(screen.getByText(/Nothing has been changed yet/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole("button", { name: /Branding/ }))
+		await userEvent.click(screen.getByRole("button", { name: "Comfortable" }))
+		await userEvent.click(screen.getByRole("button", { name: /Review/ }))
+		expect(screen.getByText("serif · comfortable")).toBeInTheDocument()
+		expect(screen.getByText(/Only the marked rows will be written/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole("button", { name: "Save changes" }))
+		await waitFor(() => expect(api.saveBrand).toHaveBeenCalled())
+		const [id, brand] = api.saveBrand.mock.calls[0]
+		expect(id).toBe(5)
+		// the saved colour and font are kept, the classic header stays classic, and the resolved colours are filled
+		expect(brand).toMatchObject({ color: "#1d4ed8", font_family: "serif", font_scale: "comfortable", header_layout: "" })
+		expect(brand.resolved.brand).toMatch(/^#[0-9a-f]{6}$/)
+		expect(brand.resolved.nav).toMatch(/^#[0-9a-f]{6}$/)
 	})
 	it("keeps the form and shows the server's reason when creation fails", async () => {
 		writeSession("t", 3600)
@@ -462,42 +535,36 @@ describe("export and deletion", () => {
 	})
 })
 
-const basicPlan = {
-	id: 2, name: "Basic", description: "", price: 199, currency: "AED", cycle: "monthly" as const, trial_days: 14, grace_days: 7, max_staff: 2,
-	modules: ["dashboard", "customers", "invoices"], is_active: true, created_at: "", updated_at: "",
-}
-
 function overview(overrides: Partial<BillingOverview> = {}): BillingOverview {
-	return { subscription: null, plan: null, history: [], charges: [], payments: [], active_users: 2, effective_modules: ["dashboard"], ...overrides }
+	return { subscription: null, history: [], charges: [], payments: [], ...overrides }
 }
 
 describe("billing", () => {
-	it("checks plans before saving", () => {
-		const base = { name: "Basic", description: "", price: "199.00", currency: "AED", cycle: "monthly" as const, trial_days: 14, grace_days: 7, max_staff: null, modules: [], is_active: true }
-		expect(planProblems(base)).toEqual({})
-		expect(Object.keys(planProblems({ ...base, name: "B", price: "1.234", max_staff: 0, grace_days: 91 })).sort()).toEqual(["grace_days", "max_staff", "name", "price"])
-	})
-	it("hides plans while the API has billing off", async () => {
-		writeSession("t", 3600)
-		api.session.mockResolvedValue({ admin, currencies })
-		renderPage(<PlansPage />)
-		expect(await screen.findByText("Billing is turned off")).toBeInTheDocument()
-		expect(api.plans).not.toHaveBeenCalled()
-	})
-	it("lists plans while billing is on", async () => {
-		writeSession("t", 3600)
-		api.session.mockResolvedValue({ admin, currencies, features: { billing: true } })
-		api.plans.mockResolvedValue([basicPlan])
-		renderPage(<PlansPage />)
-		expect(await screen.findByText("Basic")).toBeInTheDocument()
-		expect(screen.getByText("AED 199.00 / month")).toBeInTheDocument()
-	})
 	it("shows a business without a subscription as not limited", async () => {
 		api.billing.mockResolvedValue(overview())
-		renderPage(<BillingTab businessId={7} />)
+		renderPage(<BillingTab businessId={7} currency="AED" />)
 		expect(await screen.findByText("No subscription")).toBeInTheDocument()
 		expect(screen.getByText(/no payment provider/)).toBeInTheDocument()
-		expect(screen.getByRole("button", { name: "Assign a plan" })).toBeInTheDocument()
+		expect(screen.getByRole("button", { name: "Set up subscription" })).toBeInTheDocument()
+	})
+	it("sets up a subscription from its own price, currency and cycle, with a reason", async () => {
+		writeSession("t", 3600)
+		api.session.mockResolvedValue({ admin, currencies, features: { billing: true } })
+		api.billing.mockResolvedValue(overview())
+		api.saveSubscription.mockResolvedValue(overview())
+		renderPage(<BillingTab businessId={7} currency="AED" />)
+		await userEvent.click(await screen.findByRole("button", { name: "Set up subscription" }))
+		expect(screen.getByRole("dialog", { name: "Set up subscription" })).toBeInTheDocument()
+		expect(screen.queryByText(/plan/i)).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole("button", { name: "Save" }))
+		expect(await screen.findByText("Enter a price, for example 199 or 199.50")).toBeInTheDocument()
+		expect(api.saveSubscription).not.toHaveBeenCalled()
+		await userEvent.type(screen.getByLabelText(/^Price/), "199.50")
+		await userEvent.type(screen.getByLabelText(/Reason/), "Signed up by phone")
+		await userEvent.click(screen.getByRole("button", { name: "Save" }))
+		await waitFor(() =>
+			expect(api.saveSubscription).toHaveBeenCalledWith(7, { price: "199.50", currency: "AED", cycle: "monthly", grace_days: 7, status: "active", reason: "Signed up by phone" }),
+		)
 	})
 	it("shows every subscription state", async () => {
 		for (const [status, text] of [
@@ -506,13 +573,13 @@ describe("billing", () => {
 		] as const) {
 			api.billing.mockResolvedValue(
 				overview({
-					plan: basicPlan,
-					subscription: { id: 1, business_id: 7, plan_id: 2, status, price: 199, currency: "AED", cycle: "monthly", starts_on: "2026-12-01", period_end: "2027-01-01", grace_days: 7, status_reason: "", notes: "" },
+					subscription: { id: 1, business_id: 7, status, price: 199, currency: "AED", cycle: "monthly", starts_on: "2026-12-01", period_end: "2027-01-01", grace_days: 7, status_reason: "", notes: "" },
 				}),
 			)
-			const { unmount } = renderPage(<BillingTab businessId={7} />)
+			const { unmount } = renderPage(<BillingTab businessId={7} currency="AED" />)
 			expect(await screen.findByText(text)).toBeInTheDocument()
-			expect(screen.getByText("2 of 2")).toBeInTheDocument()
+			expect(screen.getByText("AED 199.00 / month")).toBeInTheDocument()
+			expect(screen.getByRole("button", { name: "Change price" })).toBeInTheDocument()
 			unmount()
 		}
 	})
@@ -581,17 +648,15 @@ describe("console frame (shared CloudHouse console kit)", () => {
 		expect(await screen.findByText("12")).toBeInTheDocument()
 		expect(screen.getByText("11")).toBeInTheDocument()
 		expect(screen.getByText("Active users")).toBeInTheDocument()
-		// billing is off: no Plans link and no plans card
-		expect(screen.queryByRole("button", { name: /plans/i })).not.toBeInTheDocument()
-		expect(api.plans).not.toHaveBeenCalled()
 	})
 
-	it("lists Plans and counts them while billing is on", async () => {
+	it("has the same menu and cards while billing is on", async () => {
 		signedIn(true)
-		api.plans.mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }])
 		renderPage(<Shell />, { path: "/frame", route: "/frame" })
-		expect(await screen.findByRole("button", { name: /plans/i })).toBeInTheDocument()
-		expect(await screen.findByText("3")).toBeInTheDocument()
+		expect(await screen.findByText("37")).toBeInTheDocument()
+		expect(screen.getByText("Active users")).toBeInTheDocument()
+		expect(screen.getAllByRole("button", { name: /Businesses|Audit Log/ }).length).toBeGreaterThan(0)
+		expect(screen.queryByText(/plans|tiers/i)).not.toBeInTheDocument()
 	})
 })
 
@@ -618,9 +683,11 @@ describe("businesses table", () => {
 		user_count: 3,
 		invoice_count: 12,
 		last_login_at: null,
-		plan_price: 0,
-		plan_currency: "",
-		plan_cycle: "",
+		subscribed: false,
+		subscription_period_end: null,
+		subscription_price: 0,
+		subscription_currency: "",
+		subscription_cycle: "",
 		...patch,
 	})
 
@@ -700,80 +767,12 @@ describe("audit log (the POS console's audit table)", () => {
 	})
 })
 
-describe("plans page (the POS console's plans table)", () => {
-	const signedIn = () => {
-		writeSession("t", 3600)
-		api.session.mockResolvedValue({ admin, currencies, features: { billing: true } })
-		api.moduleCatalog.mockResolvedValue([{ key: "dashboard", name: "Dashboard", description: "", depends_on: [], core: true, enabled: true }, { key: "invoices", name: "Invoices", description: "", depends_on: [], core: false, enabled: true }])
-	}
-	it("edits a plan in the POS layout: status as Active / Archived, modules as check rows, an optional reason", async () => {
-		signedIn()
-		api.plans.mockResolvedValue([{ ...basicPlan, businesses: 3 }])
-		api.updatePlan.mockResolvedValue(basicPlan)
-		renderPage(<PlansPage />)
-		await userEvent.click(await screen.findByRole("button", { name: "Edit" }))
-		expect(screen.getByRole("dialog", { name: "Edit plan — Basic" })).toBeInTheDocument()
-		expect(screen.getByText(/3 businesses are on this plan/)).toBeInTheDocument()
-		expect(screen.getByText("Always on: Dashboard.")).toBeInTheDocument()
-		await userEvent.click(screen.getByRole("button", { name: "Archived" }))
-		await userEvent.type(screen.getByLabelText(/Reason \(optional/), "Replaced by Pro")
-		await userEvent.click(screen.getByRole("button", { name: "Save plan" }))
-		await waitFor(() => expect(api.updatePlan).toHaveBeenCalledWith(2, expect.objectContaining({ is_active: false, reason: "Replaced by Pro" })))
-		expect(api.updatePlan.mock.calls[0][1]).not.toHaveProperty("id")
-	})
-	it("archives a plan with the same save as the editor", async () => {
-		signedIn()
-		api.plans.mockResolvedValue([basicPlan])
-		api.updatePlan.mockResolvedValue({ ...basicPlan, is_active: false })
-		renderPage(<PlansPage />)
-		expect(await screen.findByText("Active")).toBeInTheDocument()
-		expect(await screen.findByText("Invoices")).toBeInTheDocument()
-		await userEvent.click(screen.getByRole("button", { name: "Archive" }))
-		await waitFor(() => expect(api.updatePlan).toHaveBeenCalledWith(2, expect.objectContaining({ name: "Basic", price: "199.00", is_active: false, modules: basicPlan.modules })))
-	})
-	it("duplicates a plan under a new name", async () => {
-		signedIn()
-		api.plans.mockResolvedValue([basicPlan])
-		api.createPlan.mockResolvedValue({ ...basicPlan, id: 3, name: "Basic copy" })
-		renderPage(<PlansPage />)
-		await userEvent.click(await screen.findByRole("button", { name: "Duplicate" }))
-		expect(screen.getByLabelText(/New plan name/)).toHaveValue("Basic copy")
-		await userEvent.click(screen.getByRole("button", { name: "Duplicate plan" }))
-		await waitFor(() => expect(api.createPlan).toHaveBeenCalledWith(expect.objectContaining({ name: "Basic copy", price: "199.00", max_staff: 2 })))
-		expect(await screen.findByText("Plan duplicated as Basic copy")).toBeInTheDocument()
-	})
-	it("counts the businesses on each plan and deletes only an unused one, with a reason", async () => {
-		signedIn()
-		api.plans.mockResolvedValue([{ ...basicPlan, businesses: 2 }, { ...basicPlan, id: 4, name: "Fleet Pro", businesses: 0 }])
-		api.deletePlan.mockResolvedValue({ id: 4 })
-		renderPage(<PlansPage />)
-		expect(await screen.findByRole("columnheader", { name: "Businesses" })).toBeInTheDocument()
-		expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1)
-		await userEvent.click(screen.getByRole("button", { name: "Delete" }))
-		expect(screen.getByRole("dialog", { name: "Delete plan — Fleet Pro" })).toBeInTheDocument()
-		await userEvent.type(screen.getByLabelText(/Reason/), "Never sold")
-		await userEvent.click(screen.getByRole("button", { name: "Delete plan" }))
-		await waitFor(() => expect(api.deletePlan).toHaveBeenCalledWith(4, "Never sold"))
-		expect(await screen.findByText("Plan Fleet Pro deleted")).toBeInTheDocument()
-	})
-	it("filters plans from the search box", async () => {
-		signedIn()
-		api.plans.mockResolvedValue([basicPlan, { ...basicPlan, id: 4, name: "Fleet Pro" }])
-		renderPage(<PlansPage />)
-		expect(await screen.findByText("Fleet Pro")).toBeInTheDocument()
-		await userEvent.type(screen.getByLabelText("Search plans"), "fleet")
-		expect(screen.queryByText("Basic")).not.toBeInTheDocument()
-		await userEvent.type(screen.getByLabelText("Search plans"), "zzz")
-		expect(screen.getByText("No plan matches.")).toBeInTheDocument()
-	})
-})
-
 describe("production and demo businesses (the POS console's tabs)", () => {
 	const business = (patch: Partial<Business> = {}) => ({
 		id: 7, name: "Gulf Haulage LLC", code: "gulf-haulage", status: "active", status_reason: "", status_changed_at: null, contact_name: "",
 		contact_email: "", contact_phone: "", address: "", country: "AE", currency: "AED", timezone: "Asia/Dubai", logo_updated_at: null,
 		deletion_requested_at: null, purge_after: null, access_mode: "production", demo_expires_at: null, created_at: "2026-12-01T00:00:00Z",
-		updated_at: "2026-12-01T00:00:00Z", user_count: 3, invoice_count: 12, last_login_at: null, plan_name: "", plan_period_end: null, plan_price: 0, plan_currency: "", plan_cycle: "", ...patch,
+		updated_at: "2026-12-01T00:00:00Z", user_count: 3, invoice_count: 12, last_login_at: null, subscribed: false, subscription_period_end: null, subscription_price: 0, subscription_currency: "", subscription_cycle: "", ...patch,
 	})
 	const listOf = (rows: unknown[], counts = { production: 4, demo: 2 }) => ({ page: 1, limit: 20, total: rows.length, total_pages: 1, rows, counts })
 	const signedIn = () => {
@@ -920,15 +919,13 @@ describe("production and demo businesses (the POS console's tabs)", () => {
 	})
 })
 
-describe("the POS layouts of the wizard's plan and the overview", () => {
-	const plan = { id: 4, name: "Fleet", description: "", price: 199, currency: "AED", cycle: "monthly", trial_days: 14, grace_days: 7, max_staff: 5, modules: [], is_active: true, businesses: 0 }
+describe("the POS layouts of the wizard and the overview", () => {
 	const billingOn = () => {
 		writeSession("t", 3600)
 		api.session.mockResolvedValue({ admin, currencies, features: { billing: true } })
 	}
-	it("picks the plan in the wizard's first step, as POS does, and creates the business on it", async () => {
+	it("creates a business without choosing what it pays, even with billing on", async () => {
 		billingOn()
-		api.plans.mockResolvedValue([plan, { ...plan, id: 5, name: "Old", is_active: false }])
 		api.moduleCatalog.mockResolvedValue([{ key: "dashboard", name: "Dashboard", description: "", depends_on: [], core: true, enabled: true }])
 		api.createBusiness.mockResolvedValue({ business: { id: 8, name: "Desert Movers" }, staff: { id: 9, name: "Owner", email: "owner@example.com" }, password: "Xy7abcDEFgh2" })
 		renderPage(<BusinessWizard detail={null} onClose={() => {}} onOpenBusiness={() => {}} />)
@@ -937,20 +934,18 @@ describe("the POS layouts of the wizard's plan and the overview", () => {
 		expect(screen.getAllByText("First staff").length).toBeGreaterThan(0)
 		expect(screen.queryByText("Administrator")).not.toBeInTheDocument()
 		await userEvent.type(screen.getByLabelText(/Business name/), "Desert Movers")
-		await userEvent.click(await screen.findByRole("button", { name: "Plan" }))
-		expect(screen.queryByRole("option", { name: /Old/ })).not.toBeInTheDocument()
-		await userEvent.click(await screen.findByRole("option", { name: "Fleet · AED 199.00 / month" }))
-		expect(screen.getByText("Starts with a 14-day trial.")).toBeInTheDocument()
+		expect(screen.queryByText(/plan/i)).not.toBeInTheDocument()
 		for (let i = 0; i < 3; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }))
 		await userEvent.type(screen.getByLabelText(/^Name/), "Owner")
 		await userEvent.type(screen.getByLabelText(/^Email/), "owner@example.com")
 		await userEvent.click(screen.getByRole("button", { name: "Next" }))
 		await userEvent.click(screen.getByRole("button", { name: /Create business/ }))
-		await waitFor(() => expect(api.createBusiness).toHaveBeenCalledWith(expect.objectContaining({ plan_id: 4 })))
+		await waitFor(() => expect(api.createBusiness).toHaveBeenCalled())
+		expect(api.createBusiness.mock.calls[0][0]).not.toHaveProperty("plan_id")
 	})
-	it("shows POS's three stats, Current plan and Business details with the first staff login", async () => {
+	it("shows POS's three stats, Subscription and Business details with the first staff login", async () => {
 		billingOn()
-		api.billing.mockResolvedValue({ subscription: { id: 1, plan_id: 4, status: "active", price: 199, currency: "AED", cycle: "monthly", period_end: "2099-01-31" }, plan, history: [], charges: [], payments: [], active_users: 3, effective_modules: [] })
+		api.billing.mockResolvedValue({ subscription: { id: 1, status: "active", price: 199, currency: "AED", cycle: "monthly", period_end: "2099-01-31" }, history: [], charges: [], payments: [] })
 		api.users.mockResolvedValue([
 			{ id: 10, name: "Staff", email: "staff@gulf.test", phone: "", role: "mechanic", is_active: true, last_login_at: null, created_at: "" },
 			{ id: 9, name: "Owner", email: "owner@gulf.test", phone: "", role: "mechanic", is_active: true, last_login_at: null, created_at: "" },
@@ -962,14 +957,14 @@ describe("the POS layouts of the wizard's plan and the overview", () => {
 			modules: [],
 		} as unknown as BusinessDetail
 		renderPage(<OverviewTab detail={detail} onChange={() => {}} />)
-		expect(await screen.findByText("3 / 5")).toBeInTheDocument()
-		expect(screen.getByText("2 free")).toBeInTheDocument()
+		expect(await screen.findByText("Seats in use")).toBeInTheDocument()
 		expect(screen.getByText("Staff logins")).toBeInTheDocument()
 		expect(screen.getAllByText("Renews / expires").length).toBe(2)
 		expect(screen.queryByText("Customers")).not.toBeInTheDocument()
-		expect(await screen.findByText("Fleet")).toBeInTheDocument()
-		expect(screen.getByText("AED 199.00 / month")).toBeInTheDocument()
-		expect(screen.getByText(/^3 staff in use of 5/)).toBeInTheDocument()
+		expect(screen.getByRole("heading", { name: "Subscription" })).toBeInTheDocument()
+		expect(await screen.findByText("AED 199.00 / month")).toBeInTheDocument()
+		expect(screen.getByText(/^3 staff in use$/)).toBeInTheDocument()
+		expect(screen.queryByText(/plan/i)).not.toBeInTheDocument()
 		expect(screen.getByText("First staff login")).toBeInTheDocument()
 		// the earliest account, whatever order the list comes in
 		expect(await screen.findByText("owner@gulf.test")).toBeInTheDocument()

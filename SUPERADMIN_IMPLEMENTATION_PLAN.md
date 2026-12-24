@@ -258,11 +258,11 @@ Reference: `C:\Users\Gopika krishna S\Downloads\POS` (`pos-backend/` Go/Echo/GOR
 | Layer | Contents | Can be turned off? |
 |---|---|---|
 | **Essential core** (Phases 1–5) | Tenancy and isolation, platform auth, business CRUD and lifecycle, provisioning, customisation and logo, per-business locale, module registry, role boundaries, platform audit, login-as, export and purge | No |
-| **Optional SaaS pack** (Phase 6) | Plans, subscriptions, the expiry gate, platform charges and payments to businesses, plan limits (`max_staff`) | Yes: `SAAS_BILLING_ENABLED=false` (the default) |
+| **Optional SaaS pack** (Phase 6) | Subscriptions (each with its own price, currency and cycle), the expiry gate, platform charges and payments to businesses | Yes: `SAAS_BILLING_ENABLED=false` (the default) |
 
 **Rules for keeping the two apart:**
 - No core code path depends on billing tables.
-- Modules are **never** tied to plans. A plan can only suggest default modules when a business is created.
+- Modules are **never** tied to billing.
 - With the flag off:
   - there is no expiry gate;
   - billing endpoints return 404;
@@ -296,7 +296,7 @@ Numbering continues after the last existing migration, `0021_expense_attachments
 | 0029 | `0029_business_modules.sql` | 3 | 0022 | Creates `business_modules`. Business #1 gets every core module enabled. |
 | 0030 | `0030_impersonation_sessions.sql` | 4 | 0028 | Creates `impersonation_sessions`. Adds the FK `platform_audit_log.impersonation_id → impersonation_sessions(id) ON DELETE SET NULL`. |
 | — | *(none)* | 5 | 0022 | Export and purge use the `businesses.deletion_requested_at` and `purge_after` columns created in 0022. |
-| 0031 | `0031_saas_billing.sql` | 6 (optional) | 0022, 0028 | Creates `plans`, `business_subscriptions`, `business_charges`, `business_payments`. Business #1 gets an open-ended subscription. |
+| 0031 | `0031_saas_billing.sql` | 6 (optional) | 0022, 0028 | Creates `business_subscriptions`, `business_charges`, `business_payments`. Business #1 gets an open-ended subscription. |
 
 **Why this order:** 0022–0027 contain only the tenancy foundation, and the existing app keeps working against business #1. 0028 removes the safety defaults only together with the code that can create a second business.
 
@@ -414,8 +414,7 @@ CREATE TABLE impersonation_sessions (
 ```
 
 **Optional billing pack (0031):**
-- `plans(id, name, price NUMERIC(14,2), currency, cycle monthly|yearly, max_staff NULL, default_modules JSONB, is_active)`
-- `business_subscriptions(id, business_id, plan_id, price, currency, cycle, starts_on, expires_on NULL, grace_days, status active|cancelled, notes)`
+- `business_subscriptions(id, business_id, price, currency, cycle, starts_on, expires_on NULL, grace_days, status active|cancelled, notes)`
 - `business_charges(id, business_id, subscription_id NULL, description, amount, vat_amount, due_on, status due|paid|cancelled)`
 - `business_payments(id, charge_id, business_id, amount, paid_on, mode, reference)`
 
@@ -517,7 +516,7 @@ Migrations run automatically every time the API starts. A deployment that reache
 | `controllers/platform_impersonation.go` | Login-as |
 | `controllers/platform_purge.go` | Export, deletion request and purge |
 | `controllers/platform_audit.go` | Audit-log listing and `WriteAudit(...)` |
-| `controllers/platform_billing.go` | **Optional pack:** plans, subscriptions, charges, payments |
+| `controllers/platform_billing.go` | **Optional pack:** subscriptions, charges, payments |
 | `controllers/business_logo.go` | `GET /users/:uid/business/logo` |
 | `controllers/support_session.go` | Login-as code exchange, ending a session, history for the business |
 | `models/business.go`, `membership.go`, `platform_admin.go`, `audit.go`, `impersonation.go`, `business_module.go`, `billing.go` | GORM models |
@@ -560,7 +559,7 @@ Migrations run automatically every time the API starts. A deployment that reache
 | POST | `/businesses/:id/cancel-deletion` | `{reason}` |
 | DELETE | `/businesses/:id/purge` | After `purge_after`. `{reason, confirm_code, password}`. Permanent. |
 | GET | `/audit-log` | Filters: `business_id`, `action`, `admin_id`, `from`, `to`, `impersonation_id` |
-| *billing (optional)* | `/plans`, `/businesses/:id/subscriptions`, `/subscriptions/:id/update`, `/businesses/:id/charges`, `/charges/:id/cancel`, `/charges/:id/payments` | Registered **only** when `SAAS_BILLING_ENABLED=true` |
+| *billing (optional)* | `/businesses/:id/subscriptions`, `/subscriptions/:id/update`, `/businesses/:id/charges`, `/charges/:id/cancel`, `/charges/:id/payments` | Registered **only** when `SAAS_BILLING_ENABLED=true` |
 
 ### 6.3 Business-side API changes (all additive, so F11 compatible)
 
@@ -584,7 +583,7 @@ Migrations run automatically every time the API starts. A deployment that reache
 4. Insert the 8 default expense categories from `common/defaults.go`.
 5. Insert `business_modules` from the registry's `default_enabled` values, overridden by the wizard's choices. Dependencies are checked.
 6. Create the first Business Admin: a `users` row (bcrypt, `common.GeneratePassword`) and a `business_memberships` row (`role='admin'`).
-7. *(Billing on)* insert the subscription from the chosen plan.
+7. No subscription is created with the business; billing is set up afterwards from the business's Billing window.
 8. `WriteAudit("business.create", after = {business, modules, admin email})`.
 9. Commit, then return the one-time password **once**. The console shows it like the existing `generated-password-sheet.tsx`.
 
@@ -629,7 +628,7 @@ superadmin-web/
     main.tsx, App.tsx, routes.tsx
     api/        client.ts (axios, Bearer, 401 → logout), platform.ts (typed services), types.ts
     auth/       LoginPage.tsx, RequireAdmin.tsx, session.ts (sessionStorage), StepUpDialog.tsx
-    layout/     Shell.tsx (sidebar: Dashboard, Businesses, Support sessions, Audit log, Plans*), TopBar.tsx
+    layout/     Shell.tsx (sidebar: Dashboard, Businesses, Support sessions, Audit log), TopBar.tsx
     ui/         Table, Pagination, TextField, SelectField, Switch, Modal, ConfirmWithReason, StatusPill,
                 Tabs, EmptyState, Toast, OneTimePasswordDialog, ImageUpload
     features/
@@ -644,7 +643,7 @@ superadmin-web/
                     BillingTab*, DangerZone (suspend, archive, restore, export, request deletion, purge)
       impersonation/ LoginAsDialog.tsx (reason, mode, step-up, code and QR), SupportSessionsPage.tsx
       audit/      AuditLogPage.tsx (filters, before/after diff view)
-      billing/*   PlansPage.tsx, PlanEditor.tsx, SubscriptionPanel.tsx, ChargesTable.tsx
+      billing/*   SubscriptionPanel.tsx, ChargesTable.tsx
   test/           Vitest + Testing Library
 ```
 `*` = shown only when the server reports billing as enabled (`GET /platform/session` → `features.billing`).
@@ -813,7 +812,7 @@ All tests live in `backend/routers/` (integration, `TEST_DB_NAME`) or `backend/c
 |---|---|---|
 | **Route coverage** | `routers/isolation_routes_test.go` | Walks `e.Routes()`. **Every** `/api/v1/users/:user_id/*` route must have an entry in the isolation matrix, or the test fails. New routes, including future modules, can't skip isolation testing. |
 | **Cross-business API matrix** | `routers/isolation_matrix_test.go` | Seeds **business A and business B**, each with a full set: admin, staff, customer, vehicle, invoice with items, deductions and payment, bank, category, expense with attachment. For each route it checks four things (below). |
-| **Schema introspection** | `routers/isolation_schema_test.go` | Queries `information_schema` and `pg_indexes`. Every table with `business_id` has it NOT NULL, with no default, indexed. Every FK between two business tables is composite and includes `business_id`. Every unique index on a business table includes `business_id` (allow-list: none today). Every table except a platform allow-list (`users`, `platform_*`, `businesses`, `plans`, `gorp_migrations`) has `business_id`. New tables are checked automatically. |
+| **Schema introspection** | `routers/isolation_schema_test.go` | Queries `information_schema` and `pg_indexes`. Every table with `business_id` has it NOT NULL, with no default, indexed. Every FK between two business tables is composite and includes `business_id`. Every unique index on a business table includes `business_id` (allow-list: none today). Every table except a platform allow-list (`users`, `platform_*`, `businesses`, `gorp_migrations`) has `business_id`. New tables are checked automatically. |
 | **Database constraint tests** | `routers/isolation_constraints_test.go` | Direct SQL inserts must fail with an FK violation: an invoice for A pointing at B's customer or vehicle, a payment for A on B's invoice, an expense for A in B's category, an attachment for A on B's expense, a vehicle for A under B's customer. An insert without `business_id` must fail. |
 | **Users across businesses** | in the matrix | Staff of A can't be referenced as `created_by` in B. A's admin can't list, update, reset or delete B's members. Email uniqueness is still global. |
 | **Concurrency** | `routers/numbering_test.go` | 20 invoices created in parallel in A and B give two gap-free sequences, each starting at its own `next_invoice_number`. |
@@ -1080,8 +1079,8 @@ The existing business dashboard (`GET /users/:uid/dashboard`) stays separate and
 | Task | Files / structures |
 |---|---|
 | 6.1 Migration 0031 | `migrations/0031_saas_billing.sql` |
-| 6.2 Backend | `models/billing.go`, `controllers/platform_billing.go`, expiry gate in `auth/business.go` (flag-guarded), `max_staff` check in staff and user creation |
-| 6.3 Console | Plans page, Billing tab, dashboard expiry and overdue cards |
+| 6.2 Backend | `models/billing.go`, `controllers/platform_billing.go`, expiry gate in `auth/business.go` (flag-guarded) |
+| 6.3 Console | Billing tab, dashboard expiry and overdue cards |
 | 6.4 Mobile | Expiry banner from `session.subscription` |
 
 **Exit criteria:** with the flag off, every core test passes and billing routes return 404. With it on, the expiry plus grace period blocks login and the data is kept.
@@ -1139,7 +1138,7 @@ All ──► Phase 7
 1. Purge waiting period (30 days proposed) and export format (JSON proposed).
 2. Starting list of currencies (proposed in §10.1).
 3. Whether a Business Admin may upload their own logo (proposed: no for now).
-4. Billing details (Phase 6): plan prices, VAT on platform charges, grace days.
+4. Billing details (Phase 6): subscription prices, VAT on platform charges, grace days.
 5. Platform admin count, and whether sub-roles are needed (proposed: one flat role now).
 6. Whether to tell the business by email when a support session starts (needs SMTP, which doesn't exist yet; proposed for later).
 
@@ -1252,9 +1251,8 @@ All ──► Phase 7
   - [ ] Console danger zone.
 - [ ] **Phase 6 (optional):**
   - [ ] Migration 0031.
-  - [ ] Plans, subscriptions, charges and payments.
+  - [ ] Subscriptions, charges and payments.
   - [ ] Expiry gate.
-  - [ ] `max_staff`.
   - [ ] Console billing.
   - [ ] Mobile expiry banner.
 - [ ] **Phase 7:**
@@ -1286,7 +1284,7 @@ These record where the implementation differs from the plan above, and why. The 
 |---|---|---|---|
 | 0030 | `0030_impersonation_sessions.sql` | 4 | As planned. Session lifecycle checks; the code is stored only as a keyed hash. |
 | 0031 | `0031_business_exports_deletions.sql` | 5 | **New** (the plan needed no Phase 5 migration). `business_exports` and `business_deletions`: the export jobs and the deletion record, both kept after a purge with `business_id` cleared. |
-| 0032 | `0032_saas_billing.sql` | 6 | Was planned as 0031. `plans`, `business_subscriptions`, `business_subscription_history`, `business_charges`, `business_payments`. **No subscription is created for business #1**: a business without one is never limited. |
+| 0032 | `0032_saas_billing.sql` | 6 | Was planned as 0031. `business_subscriptions`, `business_subscription_history`, `business_charges`, `business_payments`. **No subscription is created for business #1**: a business without one is never limited. |
 
 Down sections: 0030 drops the audit FK and the table; 0031 drops both tables and clears `businesses.deletion_requested_at/purge_after`; 0032 drops the billing tables. Each was rehearsed up → down → up on a restored copy of the development dump in `cloudhouse_rehearsal_test`.
 
@@ -1310,10 +1308,10 @@ The plan's `POST /export` (direct JSON download) and `DELETE /businesses/:id/pur
 
 ### 16.4 Optional billing (Phase 6)
 
-- `SAAS_BILLING_ENABLED=true` turns it on. Off: no gate, no limits, the billing API answers 404, and the console hides Plans and the Billing tab (it reads `features.billing` from `/platform/session`).
+- `SAAS_BILLING_ENABLED=true` turns it on. Off: no gate, the billing API answers 404, and the console hides the Billing window (it reads `features.billing` from `/platform/session`).
 - Statuses: `trial`, `active`, `past_due` (works, the app shows a payment reminder), `suspended` and `cancelled` (cannot sign in; separate from the business's own active/suspended/archived status). The worker moves trial/active past the period end to past_due, and past_due beyond the grace days to suspended (UTC dates).
-- Deviation from §10 ("plans may only suggest defaults"): while billing is on, a plan **limits** the modules a business can use (effective modules = the business's own choice ∩ the plan's modules; core modules always on). The business's own choice and its data are untouched, so switching plans or turning billing off restores access.
-- `max_staff` is enforced when a user is added or reactivated (app and console).
+- Billing never limits modules or users: a business uses the modules it has switched on and any number of users.
+- Plans were removed from Transport on 24 Dec 2026 (migration `0037_remove_plans.sql`): a subscription carries its own price, currency, cycle and grace period, set in the business's Billing window. The plan catalogue, the subscription's and history's plan columns, and the console's plan-catalogue audit entries were dropped; subscriptions, history, charges and payments were kept.
 - No payment provider: platform admins add charges and record money already received (bank transfer, cash, cheque, other). No card or account data is stored.
 
 ### 16.5 Production hardening done with these phases
@@ -1328,4 +1326,4 @@ The plan's `POST /export` (direct JSON download) and `DELETE /businesses/:id/pur
 1. Back up, rehearse on a restored copy, then run `-migrate-only` as in §5.5 and the go-live checklist.
 2. Set `EXPORT_DIR` to private storage outside any web root, readable only by the API's service account, with room for the largest export; include it in backups only if exports must survive a restore (they expire after 7 days).
 3. Run **one** API instance with the maintenance worker, or accept that several instances share the work safely (claims use `FOR UPDATE SKIP LOCKED`); the in-memory rate limiter is still per instance.
-4. Leave `SAAS_BILLING_ENABLED` unset until plans exist and every business that should be billed has a subscription.
+4. Leave `SAAS_BILLING_ENABLED` unset until every business that should be billed has a subscription.

@@ -37,6 +37,8 @@ export interface Business {
 	currency: string
 	timezone: string
 	logo_updated_at: string | null
+	/** The business's look, set in the wizard's Branding step; an empty colour is the default look. */
+	brand: Brand
 	deletion_requested_at: string | null
 	purge_after: string | null
 	/** Production, or a demo that ends at demo_expires_at (its users are blocked after it). */
@@ -52,13 +54,13 @@ export interface BusinessRow extends Business {
 	user_count: number
 	invoice_count: number
 	last_login_at: string | null
-	/** The plan and the end of its current period (billing pack); "" / null without one. */
-	plan_name: string
-	plan_period_end: string | null
-	/** The subscription's price, for the Plan column (0 / "" without one). */
-	plan_price: number
-	plan_currency: string
-	plan_cycle: string
+	/** Whether the business has a subscription (billing pack), the end of its current period and its price, for the
+	 * Subscription column (false / null / 0 / "" without one). */
+	subscribed: boolean
+	subscription_period_end: string | null
+	subscription_price: number
+	subscription_currency: string
+	subscription_cycle: string
 	/** Still owed on due charges (billing pack), in balance_currency; 0 when nothing is due. */
 	balance_due: number
 	balance_currency: string
@@ -195,7 +197,26 @@ export interface PlatformDashboard {
 	recent_activity: AuditRow[]
 }
 
+/** A business's look (backend models.Brand): the app's accent and top bar, and the invoice letterhead. `resolved`
+ * holds the colours the kit's resolveBrandColors gives, so the app and the invoices draw what the preview shows. */
+export interface Brand {
+	color: string
+	secondary_color: string
+	nav_text_color: string
+	on_brand_text_color: string
+	logo_display: string
+	logo_avatar: boolean
+	font_family: string
+	font_scale: string
+	header_layout: string
+	short_name: string
+	tagline: string
+	resolved: { brand: string; nav: string; nav2: string; nav_fg: string; on_brand: string; nav_ink: string }
+}
+
 export interface ProvisionInput {
+	/** Optional: the default look without it. */
+	brand?: Brand
 	name: string
 	code: string
 	contact_name: string
@@ -213,8 +234,6 @@ export interface ProvisionInput {
 	staff: { name: string; email: string; phone: string }
 	/** Set: the business is created as a demo of this many days (1 to 365). */
 	demo_days?: number
-	/** Puts the new business on a plan (billing pack only). */
-	plan_id?: number
 }
 
 export interface ProvisionResult {
@@ -329,44 +348,9 @@ export interface Features {
 export type BillingCycle = "monthly" | "yearly"
 export type SubscriptionStatus = "trial" | "active" | "past_due" | "suspended" | "cancelled"
 
-/** A plan of the optional billing pack. Amounts are decimal numbers with 2 places. */
-export interface Plan {
-	id: number
-	name: string
-	description: string
-	price: number
-	currency: string
-	cycle: BillingCycle
-	trial_days: number
-	grace_days: number
-	max_staff: number | null
-	modules: string[]
-	is_active: boolean
-	created_at: string
-	updated_at: string
-	/** How many businesses are on the plan (the plans list only). */
-	businesses?: number
-}
-
-export interface PlanInput {
-	name: string
-	description: string
-	price: string
-	currency: string
-	cycle: BillingCycle
-	trial_days: number
-	grace_days: number
-	max_staff: number | null
-	modules: string[]
-	is_active: boolean
-	/** Optional: why the plan is added or changed (audit log). */
-	reason?: string
-}
-
 export interface Subscription {
 	id: number
 	business_id: number
-	plan_id: number
 	status: SubscriptionStatus
 	price: number
 	currency: string
@@ -380,8 +364,7 @@ export interface Subscription {
 
 export interface SubscriptionEvent {
 	id: number
-	event: string
-	plan_name: string
+	event: "assigned" | "changed" | "status_changed" | "automatic"
 	from_status: string
 	to_status: string
 	reason: string
@@ -413,10 +396,22 @@ export interface BillingPayment {
 
 export interface BillingOverview {
 	subscription: Subscription | null
-	plan: Plan | null
 	history: SubscriptionEvent[]
 	charges: Charge[]
 	payments: BillingPayment[]
-	active_users: number
-	effective_modules: string[]
+}
+
+/** Starts a business's subscription, or changes what it pays (status and start stay). Amounts are strings with up to
+ * 2 decimals; the currency defaults to the business's own, the grace period to 7 days. */
+export interface SubscriptionInput {
+	price: string
+	currency: string
+	cycle: BillingCycle
+	grace_days: number
+	/** A new subscription only: starts as a trial or active (default active). */
+	status?: "trial" | "active"
+	starts_on?: string
+	period_end?: string
+	notes?: string
+	reason: string
 }

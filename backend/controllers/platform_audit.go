@@ -3,6 +3,7 @@ package controllers
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,7 @@ const (
 	AuditBusinessSettings   = "business.settings"
 	AuditBusinessLocale     = "business.locale"
 	AuditBusinessLogo       = "business.logo"
+	AuditBusinessBrand      = "business.brand"
 	AuditBusinessModules    = "business.modules"
 	AuditUserCreate         = "user.create"
 	AuditUserUpdate         = "user.update"
@@ -45,10 +47,36 @@ type AuditEntry struct {
 	Extra    map[string]interface{}
 }
 
+// AuditReasonHeader carries an optional reason for a save that makes several changes, such as the business wizard's
+// (POS's "Reason (optional)" on its Review step): every audit row of the request records it. Percent-encoded UTF-8, as a
+// header cannot carry other text.
+const AuditReasonHeader = "X-Audit-Reason"
+
+// headerReason is the request's optional audit reason: spaces tidied, up to 500 characters.
+func headerReason(c echo.Context) string {
+	raw := c.Request().Header.Get(AuditReasonHeader)
+	if raw == "" {
+		return ""
+	}
+	text, err := url.QueryUnescape(raw)
+	if err != nil {
+		return ""
+	}
+	reason := []rune(strings.Join(strings.Fields(text), " "))
+	if len(reason) > 500 {
+		reason = reason[:500]
+	}
+	return string(reason)
+}
+
 // WriteAudit records the signed-in platform admin's action. db is the transaction of the change itself, so the change
-// and its audit row are saved together or not at all.
+// and its audit row are saved together or not at all. An action without its own reason records the request's optional
+// one (AuditReasonHeader).
 func WriteAudit(db *gorm.DB, c echo.Context, entry AuditEntry) error {
 	admin := auth.CurrentPlatformAdmin(c)
+	if entry.Reason == "" {
+		entry.Reason = headerReason(c)
+	}
 	detail := map[string]interface{}{}
 	if entry.Before != nil {
 		detail["before"] = entry.Before

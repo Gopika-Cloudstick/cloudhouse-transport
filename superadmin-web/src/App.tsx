@@ -6,7 +6,6 @@ import { BusinessesPage } from "./pages/BusinessesPage"
 import { BusinessDetailPage } from "./pages/BusinessDetailPage"
 import { ActivityPage } from "./pages/ActivityPage"
 import { AccountPage } from "./pages/AccountPage"
-import { PlansPage } from "./pages/billing/PlansPage"
 import { EmptyState } from "./ui/Feedback"
 
 export function App() {
@@ -28,7 +27,6 @@ export function App() {
 				<Route path="businesses/new" element={<Navigate to="/" replace />} />
 				<Route path="businesses/:id" element={<BusinessDetailPage />} />
 				<Route path="activity" element={<ActivityPage />} />
-				<Route path="plans" element={<PlansPage />} />
 				<Route path="account" element={<AccountPage />} />
 				<Route path="*" element={<EmptyState title="Page not found">Use the menu to continue.</EmptyState>} />
 			</Route>

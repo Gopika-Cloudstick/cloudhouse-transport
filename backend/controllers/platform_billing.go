@@ -1,7 +1,6 @@
 package controllers
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -17,18 +16,14 @@ import (
 	"cloudhouse-transport/common"
 	"cloudhouse-transport/config"
 	"cloudhouse-transport/models"
-	"cloudhouse-transport/modules"
 )
 
-// Optional SaaS billing pack, on only with SAAS_BILLING_ENABLED=true. Plans say what a business may use (modules,
-// active users); the subscription status says whether it may sign in. There is no payment provider: platform admins
+// Optional SaaS billing pack, on only with SAAS_BILLING_ENABLED=true. A business's subscription says what it pays
+// (price, currency, cycle) and its status says whether it may sign in. There is no payment provider: platform admins
 // raise charges and record money received (bank transfer, cash, cheque). Nothing here takes or stores card details.
 
 const (
-	AuditPlanCreate            = "billing.plan_create"
-	AuditPlanUpdate            = "billing.plan_update"
-	AuditPlanDelete            = "billing.plan_delete"
-	AuditSubscriptionAssign    = "billing.subscription_assign"
+	AuditSubscriptionSave      = "billing.subscription_assign"
 	AuditSubscriptionStatus    = "billing.subscription_status"
 	AuditChargeCreate          = "billing.charge_create"
 	AuditChargeCancel          = "billing.charge_cancel"
@@ -93,22 +88,6 @@ func parseDay(value string) (time.Time, bool) {
 	return day, err == nil
 }
 
-// PlanInput creates or edits a plan.
-type PlanInput struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Price       string   `json:"price"`
-	Currency    string   `json:"currency"`
-	Cycle       string   `json:"cycle"`
-	TrialDays   int      `json:"trial_days"`
-	GraceDays   int      `json:"grace_days"`
-	MaxStaff    *int     `json:"max_staff"`
-	Modules     []string `json:"modules"`
-	IsActive    *bool    `json:"is_active"`
-	// Optional, as in the POS console's plan editor: why the plan was added or changed, kept in the audit log.
-	Reason string `json:"reason"`
-}
-
 // optionalReason tidies a reason that may be left empty (up to 500 characters).
 func optionalReason(raw string) (string, string) {
 	reason := strings.Join(strings.Fields(raw), " ")
@@ -118,184 +97,18 @@ func optionalReason(raw string) (string, string) {
 	return reason, ""
 }
 
-func checkPlan(input PlanInput) (models.Plan, string) {
-	plan := models.Plan{Name: strings.Join(strings.Fields(input.Name), " "), Description: strings.TrimSpace(input.Description),
-		Currency: strings.ToUpper(strings.TrimSpace(input.Currency)), Cycle: input.Cycle, TrialDays: input.TrialDays, GraceDays: input.GraceDays,
-		MaxStaff: input.MaxStaff, IsActive: input.IsActive == nil || *input.IsActive}
-	price, ok := parseMoney(input.Price, true)
-	switch {
-	case len([]rune(plan.Name)) < 2 || len([]rune(plan.Name)) > 80:
-		return plan, "The plan name must be 2 to 80 characters"
-	case len([]rune(plan.Description)) > 500:
-		return plan, "The description can be up to 500 characters"
-	case !ok:
-		return plan, "Enter a valid price (0 or more, up to 2 decimals)"
-	case func() bool { _, known := common.LookupCurrency(plan.Currency); return !known }():
-		return plan, "Choose a supported currency"
-	case plan.Cycle != "monthly" && plan.Cycle != "yearly":
-		return plan, "The billing cycle must be monthly or yearly"
-	case plan.TrialDays < 0 || plan.TrialDays > 365:
-		return plan, "The trial can be 0 to 365 days"
-	case plan.GraceDays < 0 || plan.GraceDays > 90:
-		return plan, "The grace period can be 0 to 90 days"
-	case plan.MaxStaff != nil && (*plan.MaxStaff < 1 || *plan.MaxStaff > 10000):
-		return plan, "The user limit must be at least 1 (leave it empty for no limit)"
-	}
-	plan.Price = price
-	// the plan lists the modules it includes; core modules are always included
-	choice, problem := modules.Normalize(input.Modules)
-	if problem != "" {
-		return plan, problem
-	}
-	raw, _ := json.Marshal(modules.Keys(choice))
-	plan.Modules = models.RawJSON(raw)
-	return plan, ""
-}
-
-// ListPlans lists every plan, active first.
-func ListPlans(c echo.Context) error {
-	plans := []models.Plan{}
-	config.DB.Order("is_active DESC, lower(name) ASC").Find(&plans) // scope: platform table
-	// how many businesses are on each plan (the POS console's "Businesses" column; a plan nobody is on can be deleted)
-	counts := []struct {
-		PlanID uint
-		N      int64
-	}{}
-	config.DB.Model(&models.BusinessSubscription{}).Select("plan_id, count(*) AS n").Group("plan_id").Scan(&counts) // scope: platform-wide count per plan, no business data
-	on := map[uint]int64{}
-	for _, row := range counts {
-		on[row.PlanID] = row.N
-	}
-	rows := make([]PlanRow, 0, len(plans))
-	for _, plan := range plans {
-		rows = append(rows, PlanRow{Plan: plan, Businesses: on[plan.ID]})
-	}
-	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": rows})
-}
-
-// PlanRow is a plan in the plans list, with the number of businesses on it.
-type PlanRow struct {
-	models.Plan
-	Businesses int64 `json:"businesses"`
-}
-
-var errPlanInUse = errors.New("plan in use")
-
-// DeletePlan removes a plan that no business is on, with a reason. Past subscription history keeps the plan's name.
-func DeletePlan(c echo.Context) error {
-	var body struct {
-		Reason string `json:"reason"`
-	}
-	if err := c.Bind(&body); err != nil {
-		return badRequest(c, "Invalid input")
-	}
-	reason, message := cleanReason(body.Reason)
-	if message != "" {
-		return badRequest(c, message)
-	}
-	var plan models.Plan
-	if config.DB.First(&plan, c.Param("pid")).Error != nil { // scope: platform table
-		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Plan not found"})
-	}
-	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		var used int64
-		tx.Model(&models.BusinessSubscription{}).Where("plan_id = ?", plan.ID).Count(&used) // scope: platform-wide count of the plan's businesses
-		if used > 0 {
-			return errPlanInUse
-		}
-		if err := tx.Delete(&models.Plan{}, plan.ID).Error; err != nil { // scope: platform table
-			return err
-		}
-		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanDelete, Reason: reason, Before: plan})
-	})
-	if errors.Is(err, errPlanInUse) {
-		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "Businesses are on this plan. Move them to another plan first."})
-	}
-	if err != nil {
-		return badRequest(c, "Couldn't delete the plan")
-	}
-	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Plan deleted", "data": echo.Map{"id": plan.ID}})
-}
-
-// CreatePlan adds a plan.
-func CreatePlan(c echo.Context) error {
-	var input PlanInput
-	if err := c.Bind(&input); err != nil {
-		return badRequest(c, "Invalid input")
-	}
-	plan, message := checkPlan(input)
-	if message != "" {
-		return badRequest(c, message)
-	}
-	reason, message := optionalReason(input.Reason)
-	if message != "" {
-		return badRequest(c, message)
-	}
-	now := time.Now().UTC()
-	plan.CreatedAt, plan.UpdatedAt = now, now
-	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&plan).Error; err != nil { // scope: platform table
-			return err
-		}
-		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanCreate, After: plan, Reason: reason})
-	})
-	if err != nil {
-		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A plan with this name already exists"})
-	}
-	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Plan created", "data": plan})
-}
-
-// UpdatePlan edits a plan. Prices of existing subscriptions do not change (they were copied when assigned); the
-// modules and user limit apply to every business on the plan at once.
-func UpdatePlan(c echo.Context) error {
-	var before models.Plan
-	if config.DB.First(&before, c.Param("pid")).Error != nil { // scope: platform table
-		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Plan not found"})
-	}
-	var input PlanInput
-	if err := c.Bind(&input); err != nil {
-		return badRequest(c, "Invalid input")
-	}
-	plan, message := checkPlan(input)
-	if message != "" {
-		return badRequest(c, message)
-	}
-	reason, message := optionalReason(input.Reason)
-	if message != "" {
-		return badRequest(c, message)
-	}
-	plan.ID, plan.CreatedAt, plan.UpdatedAt = before.ID, before.CreatedAt, time.Now().UTC()
-	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.Plan{}).Where("id = ?", plan.ID).Updates(map[string]interface{}{ // scope: platform table
-			"name": plan.Name, "description": plan.Description, "price": plan.Price, "currency": plan.Currency, "cycle": plan.Cycle,
-			"trial_days": plan.TrialDays, "grace_days": plan.GraceDays, "max_staff": plan.MaxStaff, "modules": plan.Modules,
-			"is_active": plan.IsActive, "updated_at": plan.UpdatedAt,
-		}).Error; err != nil {
-			return err
-		}
-		return WriteAudit(tx, c, AuditEntry{Action: AuditPlanUpdate, Before: before, After: plan, Reason: reason})
-	})
-	if err != nil {
-		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A plan with this name already exists"})
-	}
-	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Plan saved", "data": plan})
-}
-
 // BillingOverview is a business's billing page.
 type BillingOverview struct {
 	Subscription *models.BusinessSubscription `json:"subscription"`
-	Plan         *models.Plan                 `json:"plan"`
 	History      []models.SubscriptionHistory `json:"history"`
 	Charges      []models.BusinessCharge      `json:"charges"`
 	Payments     []models.BusinessPayment     `json:"payments"`
-	ActiveUsers  int64                        `json:"active_users"`
-	Modules      []string                     `json:"effective_modules"`
 }
 
 func billingOverview(businessID uint) BillingOverview {
 	overview := BillingOverview{History: []models.SubscriptionHistory{}, Charges: []models.BusinessCharge{}, Payments: []models.BusinessPayment{}}
-	if subscription, plan, found := auth.LoadSubscription(config.DB, businessID); found {
-		overview.Subscription, overview.Plan = &subscription, &plan
+	if subscription, found := auth.LoadSubscription(config.DB, businessID); found {
+		overview.Subscription = &subscription
 	}
 	config.DB.Where("business_id = ?", businessID).Order("id DESC").Limit(100).Find(&overview.History)     // scope: one business
 	config.DB.Where("business_id = ?", businessID).Order("due_on DESC, id DESC").Find(&overview.Charges)   // scope: one business
@@ -307,8 +120,6 @@ func billingOverview(businessID uint) BillingOverview {
 	for i := range overview.Charges {
 		overview.Charges[i].PaidAmount = paid[overview.Charges[i].ID]
 	}
-	config.DB.Table("business_memberships").Where("business_id = ? AND is_active = true", businessID).Count(&overview.ActiveUsers) // scope: one business
-	overview.Modules = modules.Keys(auth.EffectiveModules(businessID))
 	return overview
 }
 
@@ -321,9 +132,12 @@ func GetBusinessBilling(c echo.Context) error {
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": billingOverview(business.ID)})
 }
 
-// SubscriptionInput assigns or changes a business's plan.
+// SubscriptionInput starts or changes a business's subscription: what it pays and when the period ends.
 type SubscriptionInput struct {
-	PlanID    uint   `json:"plan_id"`
+	Price     string `json:"price"`
+	Currency  string `json:"currency"`
+	Cycle     string `json:"cycle"`
+	GraceDays *int   `json:"grace_days"`
 	Status    string `json:"status"`
 	StartsOn  string `json:"starts_on"`
 	PeriodEnd string `json:"period_end"`
@@ -331,26 +145,55 @@ type SubscriptionInput struct {
 	Reason    string `json:"reason"`
 }
 
-func addHistory(tx *gorm.DB, subscription models.BusinessSubscription, event, planName, from, reason, adminEmail string) error {
-	planID := subscription.PlanID
-	return tx.Create(&models.SubscriptionHistory{BusinessID: subscription.BusinessID, SubscriptionID: subscription.ID, Event: event, // scope: the subscription's own business
-		PlanID: &planID, PlanName: planName, FromStatus: from, ToStatus: subscription.Status, Reason: reason, AdminEmail: adminEmail,
-		CreatedAt: time.Now().UTC()}).Error
+// subscriptionTerms is the checked price, currency, cycle and grace period of a SubscriptionInput.
+type subscriptionTerms struct {
+	price     decimal.Decimal
+	currency  string
+	cycle     string
+	graceDays int
 }
 
-// nextPeriodEnd is the end of the first period: the trial, or one billing cycle.
-func nextPeriodEnd(start time.Time, status string, plan models.Plan) time.Time {
-	if status == models.SubscriptionTrial {
-		return start.AddDate(0, 0, plan.TrialDays)
+// checkTerms checks what the business pays; the currency defaults to the business's own, the grace period to 7 days.
+func checkTerms(input SubscriptionInput, business models.Business) (subscriptionTerms, string) {
+	terms := subscriptionTerms{currency: strings.ToUpper(strings.TrimSpace(input.Currency)), cycle: input.Cycle, graceDays: 7}
+	if terms.currency == "" {
+		terms.currency = business.Currency
 	}
-	if plan.Cycle == "yearly" {
+	if input.GraceDays != nil {
+		terms.graceDays = *input.GraceDays
+	}
+	price, ok := parseMoney(input.Price, true)
+	switch {
+	case !ok:
+		return terms, "Enter a valid price (0 or more, up to 2 decimals)"
+	case func() bool { _, known := common.LookupCurrency(terms.currency); return !known }():
+		return terms, "Choose a supported currency"
+	case terms.cycle != "monthly" && terms.cycle != "yearly":
+		return terms, "The billing cycle must be monthly or yearly"
+	case terms.graceDays < 0 || terms.graceDays > 90:
+		return terms, "The grace period can be 0 to 90 days"
+	case len([]rune(input.Notes)) > 500:
+		return terms, "Notes can be up to 500 characters"
+	}
+	terms.price = price
+	return terms, ""
+}
+
+func addHistory(tx *gorm.DB, subscription models.BusinessSubscription, event, from, reason, adminEmail string) error {
+	return tx.Create(&models.SubscriptionHistory{BusinessID: subscription.BusinessID, SubscriptionID: subscription.ID, Event: event, // scope: the subscription's own business
+		FromStatus: from, ToStatus: subscription.Status, Reason: reason, AdminEmail: adminEmail, CreatedAt: time.Now().UTC()}).Error
+}
+
+// nextPeriodEnd is the end of the first period: one billing cycle from the start.
+func nextPeriodEnd(start time.Time, cycle string) time.Time {
+	if cycle == "yearly" {
 		return start.AddDate(1, 0, 0)
 	}
 	return start.AddDate(0, 1, 0)
 }
 
-// AssignSubscription puts a business on a plan, or moves it to another plan (keeping its status).
-func AssignSubscription(c echo.Context) error {
+// SaveSubscription starts a business's subscription, or changes what it pays (keeping its status and start).
+func SaveSubscription(c echo.Context) error {
 	business, found := loadBusiness(c)
 	if !found {
 		return businessNotFound(c)
@@ -363,29 +206,23 @@ func AssignSubscription(c echo.Context) error {
 	if len([]rune(reason)) < 5 || len([]rune(reason)) > 500 {
 		return badRequest(c, "Please give a reason (5 to 500 characters)")
 	}
-	var plan models.Plan
-	if input.PlanID == 0 || config.DB.First(&plan, input.PlanID).Error != nil { // scope: platform table
-		return badRequest(c, "Choose a plan")
+	terms, message := checkTerms(input, business)
+	if message != "" {
+		return badRequest(c, message)
 	}
-	if !plan.IsActive {
-		return badRequest(c, "This plan is no longer offered")
-	}
-	if len([]rune(input.Notes)) > 500 {
-		return badRequest(c, "Notes can be up to 500 characters")
-	}
+	notes := strings.TrimSpace(input.Notes)
 	admin := auth.CurrentPlatformAdmin(c)
-	var subscription models.BusinessSubscription
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("logo").Clauses(clause.Locking{Strength: "UPDATE"}).First(&business, business.ID).Error; err != nil { // scope: the business row itself
 			return err
 		}
-		existing, oldPlan, has := auth.LoadSubscription(tx, business.ID)
+		existing, has := auth.LoadSubscription(tx, business.ID)
 		now := time.Now().UTC()
 		if has {
-			// a change of plan: the new plan's price from now on, the same status and period
+			// a change of terms: the new price from now on, the same status and start
 			before := existing
-			existing.PlanID, existing.Price, existing.Currency, existing.Cycle, existing.GraceDays = plan.ID, plan.Price, plan.Currency, plan.Cycle, plan.GraceDays
-			existing.Notes, existing.UpdatedAt = strings.TrimSpace(input.Notes), now
+			existing.Price, existing.Currency, existing.Cycle, existing.GraceDays = terms.price, terms.currency, terms.cycle, terms.graceDays
+			existing.Notes, existing.UpdatedAt = notes, now
 			if input.PeriodEnd != "" {
 				end, ok := parseDay(input.PeriodEnd)
 				if !ok || end.Before(existing.StartsOn) {
@@ -396,20 +233,16 @@ func AssignSubscription(c echo.Context) error {
 			if err := tx.Save(&existing).Error; err != nil { // scope: the business's own subscription
 				return err
 			}
-			subscription = existing
-			if err := addHistory(tx, existing, "plan_changed", plan.Name, existing.Status, reason, admin.Email); err != nil {
+			if err := addHistory(tx, existing, "changed", existing.Status, reason, admin.Email); err != nil {
 				return err
 			}
-			return WriteAudit(tx, c, AuditEntry{Action: AuditSubscriptionAssign, Business: &business, Reason: reason,
-				Before: echo.Map{"plan": oldPlan.Name, "price": before.Price, "period_end": before.PeriodEnd},
-				After:  echo.Map{"plan": plan.Name, "price": existing.Price, "period_end": existing.PeriodEnd}})
+			return WriteAudit(tx, c, AuditEntry{Action: AuditSubscriptionSave, Business: &business, Reason: reason,
+				Before: echo.Map{"price": before.Price, "currency": before.Currency, "cycle": before.Cycle, "grace_days": before.GraceDays, "period_end": before.PeriodEnd},
+				After:  echo.Map{"price": existing.Price, "currency": existing.Currency, "cycle": existing.Cycle, "grace_days": existing.GraceDays, "period_end": existing.PeriodEnd}})
 		}
 		status := input.Status
 		if status == "" {
 			status = models.SubscriptionActive
-			if plan.TrialDays > 0 {
-				status = models.SubscriptionTrial
-			}
 		}
 		if status != models.SubscriptionTrial && status != models.SubscriptionActive {
 			return errBilling{"A new subscription starts as a trial or active"}
@@ -422,7 +255,7 @@ func AssignSubscription(c echo.Context) error {
 			}
 			start = day
 		}
-		end := nextPeriodEnd(start, status, plan)
+		end := nextPeriodEnd(start, terms.cycle)
 		if input.PeriodEnd != "" {
 			day, ok := parseDay(input.PeriodEnd)
 			if !ok || day.Before(start) {
@@ -430,16 +263,16 @@ func AssignSubscription(c echo.Context) error {
 			}
 			end = day
 		}
-		subscription = models.BusinessSubscription{BusinessID: business.ID, PlanID: plan.ID, Status: status, Price: plan.Price, Currency: plan.Currency,
-			Cycle: plan.Cycle, StartsOn: start, PeriodEnd: &end, GraceDays: plan.GraceDays, Notes: strings.TrimSpace(input.Notes), CreatedAt: now, UpdatedAt: now}
+		subscription := models.BusinessSubscription{BusinessID: business.ID, Status: status, Price: terms.price, Currency: terms.currency,
+			Cycle: terms.cycle, StartsOn: start, PeriodEnd: &end, GraceDays: terms.graceDays, Notes: notes, CreatedAt: now, UpdatedAt: now}
 		if err := tx.Create(&subscription).Error; err != nil { // scope: subscription.BusinessID set above
 			return err
 		}
-		if err := addHistory(tx, subscription, "assigned", plan.Name, "", reason, admin.Email); err != nil {
+		if err := addHistory(tx, subscription, "assigned", "", reason, admin.Email); err != nil {
 			return err
 		}
-		return WriteAudit(tx, c, AuditEntry{Action: AuditSubscriptionAssign, Business: &business, Reason: reason,
-			After: echo.Map{"plan": plan.Name, "status": status, "price": plan.Price, "currency": plan.Currency, "period_end": end}})
+		return WriteAudit(tx, c, AuditEntry{Action: AuditSubscriptionSave, Business: &business, Reason: reason,
+			After: echo.Map{"status": status, "price": terms.price, "currency": terms.currency, "cycle": terms.cycle, "grace_days": terms.graceDays, "period_end": end}})
 	})
 	var refused errBilling
 	if errors.As(err, &refused) {
@@ -484,7 +317,7 @@ func SetSubscriptionStatus(c echo.Context) error {
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		var subscription models.BusinessSubscription
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("business_id = ?", business.ID).First(&subscription).Error; err != nil { // scope: one business
-			return errBilling{"This business has no subscription. Assign a plan first"}
+			return errBilling{"This business has no subscription. Set one up first"}
 		}
 		from := subscription.Status
 		updates := map[string]interface{}{"status": input.Status, "status_reason": reason, "updated_at": time.Now().UTC()}
@@ -506,9 +339,7 @@ func SetSubscriptionStatus(c echo.Context) error {
 			return err
 		}
 		subscription.Status = input.Status
-		var plan models.Plan
-		tx.First(&plan, subscription.PlanID) // scope: platform table
-		if err := addHistory(tx, subscription, "status_changed", plan.Name, from, reason, admin.Email); err != nil {
+		if err := addHistory(tx, subscription, "status_changed", from, reason, admin.Email); err != nil {
 			return err
 		}
 		if input.Status == models.SubscriptionSuspended || input.Status == models.SubscriptionCancelled {
@@ -560,7 +391,7 @@ func CreateCharge(c echo.Context) error {
 	admin := auth.CurrentPlatformAdmin(c)
 	charge := models.BusinessCharge{BusinessID: business.ID, Description: description, Amount: amount, Currency: business.Currency, DueOn: due,
 		Status: models.ChargeDue, CreatedByEmail: admin.Email, CreatedAt: time.Now().UTC()}
-	if subscription, _, has := auth.LoadSubscription(config.DB, business.ID); has {
+	if subscription, has := auth.LoadSubscription(config.DB, business.ID); has {
 		id := subscription.ID
 		charge.SubscriptionID, charge.Currency = &id, subscription.Currency
 	}
@@ -720,9 +551,7 @@ func RunBillingStatuses(now time.Time) error {
 					return result.Error
 				}
 				subscription.Status = step.to
-				var plan models.Plan
-				tx.First(&plan, subscription.PlanID) // scope: platform table
-				if err := addHistory(tx, subscription, "automatic", plan.Name, from, step.reason, ""); err != nil {
+				if err := addHistory(tx, subscription, "automatic", from, step.reason, ""); err != nil {
 					return err
 				}
 				var business models.Business
@@ -737,33 +566,4 @@ func RunBillingStatuses(now time.Time) error {
 		}
 	}
 	return nil
-}
-
-// subscribeNewBusiness puts a business that is being created on a plan (POS's wizard picks the plan while creating):
-// a trial when the plan has trial days, otherwise active, from today. Its history row says it came with the business;
-// the creation itself is audited by the caller.
-func subscribeNewBusiness(tx *gorm.DB, business models.Business, planID uint, adminEmail string) (string, error) {
-	if !auth.BillingEnabled {
-		return "", errBilling{"Billing is off on this server, so a business cannot be put on a plan"}
-	}
-	var plan models.Plan
-	if tx.First(&plan, planID).Error != nil { // scope: platform table
-		return "", errBilling{"Choose a plan"}
-	}
-	if !plan.IsActive {
-		return "", errBilling{"This plan is no longer offered"}
-	}
-	status := models.SubscriptionActive
-	if plan.TrialDays > 0 {
-		status = models.SubscriptionTrial
-	}
-	now := time.Now().UTC()
-	start := common.TodayIn(time.UTC)
-	end := nextPeriodEnd(start, status, plan)
-	subscription := models.BusinessSubscription{BusinessID: business.ID, PlanID: plan.ID, Status: status, Price: plan.Price, Currency: plan.Currency,
-		Cycle: plan.Cycle, StartsOn: start, PeriodEnd: &end, GraceDays: plan.GraceDays, CreatedAt: now, UpdatedAt: now}
-	if err := tx.Create(&subscription).Error; err != nil { // scope: subscription.BusinessID is the new business
-		return "", err
-	}
-	return plan.Name, addHistory(tx, subscription, "assigned", plan.Name, "", "Chosen when the business was created", adminEmail)
 }

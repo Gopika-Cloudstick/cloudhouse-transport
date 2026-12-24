@@ -16,7 +16,7 @@ import (
 	"cloudhouse-transport/models"
 )
 
-// Login-as from the console (plan §8.5). The console gets a one-time code; the code is exchanged in the app
+// Login-as from the console (SUPERADMIN_IMPLEMENTATION_PLAN.md §8.5). The console gets a one-time code; the code is exchanged in the app
 // (POST /api/v1/login/support) for a support token. Only a keyed hash of the code is stored.
 
 // LoginAsInput asks for a support session. TargetUserID is optional: the business's first active staff member by default.

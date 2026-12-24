@@ -16,28 +16,10 @@ const (
 	SubscriptionCancelled = "cancelled"
 )
 
-// Plan is a price and what it includes: which modules can be used and how many active users.
-type Plan struct {
-	ID          uint            `json:"id" gorm:"primaryKey"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Price       decimal.Decimal `json:"price"`
-	Currency    string          `json:"currency"`
-	Cycle       string          `json:"cycle"`
-	TrialDays   int             `json:"trial_days"`
-	GraceDays   int             `json:"grace_days"`
-	MaxStaff    *int            `json:"max_staff"`
-	Modules     RawJSON         `json:"modules" gorm:"type:jsonb"`
-	IsActive    bool            `json:"is_active"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-}
-
-// BusinessSubscription is a business's current plan and billing status.
+// BusinessSubscription is what a business pays CloudHouse (price, currency, cycle) and its billing status.
 type BusinessSubscription struct {
 	ID           uint            `json:"id" gorm:"primaryKey"`
 	BusinessID   uint            `json:"business_id"`
-	PlanID       uint            `json:"plan_id"`
 	Status       string          `json:"status"`
 	Price        decimal.Decimal `json:"price"`
 	Currency     string          `json:"currency"`
@@ -51,14 +33,12 @@ type BusinessSubscription struct {
 	UpdatedAt    time.Time       `json:"updated_at"`
 }
 
-// SubscriptionHistory is one change of plan or status.
+// SubscriptionHistory is one change of a subscription's terms or status.
 type SubscriptionHistory struct {
 	ID             uint      `json:"id" gorm:"primaryKey"`
 	BusinessID     uint      `json:"business_id"`
 	SubscriptionID uint      `json:"subscription_id"`
 	Event          string    `json:"event"`
-	PlanID         *uint     `json:"plan_id"`
-	PlanName       string    `json:"plan_name"`
 	FromStatus     string    `json:"from_status"`
 	ToStatus       string    `json:"to_status"`
 	Reason         string    `json:"reason"`

@@ -4,7 +4,7 @@ import { validateStep } from "../pages/business/BusinessWizard"
 import { nextModuleSelection } from "../pages/ModulePicker"
 import { logoProblem } from "../pages/business/BrandingTab"
 import { readSession, writeSession } from "../auth/storage"
-import { errorMessage } from "../api/client"
+import { errorMessage, http, withAuditReason } from "../api/client"
 import type { ModuleState, ProvisionInput } from "../api/types"
 import { AxiosError, AxiosHeaders } from "axios"
 
@@ -105,5 +105,24 @@ describe("content security policy", () => {
 		expect(apiOrigin(undefined)).toBe("")
 		expect(apiOrigin("https://api.example.com/some/path")).toBe("https://api.example.com")
 		expect(() => apiOrigin("javascript:alert(1)")).toThrow()
+	})
+})
+
+describe("the wizard's audit reason", () => {
+	// a stand-in transport that answers with the reason header the request carried
+	const echo = async (config: import("axios").InternalAxiosRequestConfig) => ({ data: config.headers.get("X-Audit-Reason") ?? null, status: 200, statusText: "OK", headers: {}, config })
+	it("goes with the changes of one save, encoded, and only then", async () => {
+		const seen = await withAuditReason("  Rebrand   for the client ✓ ", async () => [
+			(await http.put("/x", {}, { adapter: echo })).data,
+			(await http.get("/x", { adapter: echo })).data,
+		])
+		expect(seen[0]).toBe(encodeURIComponent("Rebrand for the client ✓"))
+		expect(seen[1]).toBeNull()
+		expect((await http.put("/x", {}, { adapter: echo })).data).toBeNull()
+	})
+	it("sends nothing without a reason, and clears it when the save fails", async () => {
+		expect(await withAuditReason("", async () => (await http.post("/x", {}, { adapter: echo })).data)).toBeNull()
+		await expect(withAuditReason("why", async () => Promise.reject(new Error("no")))).rejects.toThrow("no")
+		expect((await http.delete("/x", { adapter: echo })).data).toBeNull()
 	})
 })

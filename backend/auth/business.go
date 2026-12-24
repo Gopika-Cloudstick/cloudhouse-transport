@@ -97,7 +97,7 @@ func setBusinessContext(c echo.Context, membership models.BusinessMembership, bu
 	c.Set(contextMembershipKey, membership)
 	c.Set(contextBusinessKey, business)
 	c.Set(contextLocationKey, common.MustLocation(business.Timezone))
-	c.Set(contextModulesKey, EffectiveModules(business.ID))
+	c.Set(contextModulesKey, LoadModules(business.ID))
 }
 
 // LoadModules reads which modules the business has on (see modules.Enabled).

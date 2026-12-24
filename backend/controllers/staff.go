@@ -108,9 +108,6 @@ func CreateStaff(c echo.Context) error {
 	err = config.DB.Transaction(func(tx *gorm.DB) error {
 		return createMember(tx, businessOf(c), &staff, &creator.ID)
 	})
-	if response, limited := planLimitResponse(c, err); limited {
-		return response
-	}
 	if err != nil {
 		if emailTaken(input.Email, 0) {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A user with this email already exists"})
@@ -154,9 +151,6 @@ func UpdateStaff(c echo.Context) error {
 		}
 		return nil
 	})
-	if response, limited := planLimitResponse(c, err); limited {
-		return response
-	}
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to update the staff member, please try again"})
 	}

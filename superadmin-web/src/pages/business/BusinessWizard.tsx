@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
-import { errorMessage } from "../../api/client"
+import { errorMessage, withAuditReason } from "../../api/client"
 import type { BusinessDetail, ProvisionInput, ProvisionResult } from "../../api/types"
 import { useSession } from "../../auth/session"
 import { WizardFrame, useWizardSteps, type WizardStepDef } from "../../kit/components/WizardFrame"
 import { ReviewRow } from "../../kit/components/ReviewRow"
+import { ReasonField } from "../../kit/components/ReasonField"
 import { ConsoleModal } from "../../kit/components/ConsoleModal"
 import { DemoDaysField } from "../../kit/components/DemoControls"
 import { demoDaysProblem } from "../../kit/common/demo"
@@ -13,7 +14,11 @@ import { ErrorState, Loading } from "../../ui/Feedback"
 import { KitSelectField, TextArea, TextField } from "../../ui/Form"
 import { OneTimePassword } from "../../ui/Dialogs"
 import { ModulePicker } from "../ModulePicker"
-import { LOGO_TYPES, logoProblem } from "./BrandingTab"
+import BrandingStep, { type BrandingDraft } from "../../kit/components/BrandingStep"
+import { matchingPreset, LAYOUT_PRESETS, serializeHeaderLayout } from "../../kit/common/headerLayout"
+import { resolveBrandColors } from "../../kit/common/appTheme"
+import { TRANSPORT_BRANDING_PREVIEW, TRANSPORT_FONTS, brandFromDraft, defaultColours, draftFromBrand } from "../../brand/branding"
+import { logoProblem } from "./BrandingTab"
 import { useLogoUrl } from "../../ui/useLogoUrl"
 import { CODE, COUNTRY, EMAIL, PHONE, PREFIX, slugify, timezones } from "../validation"
 
@@ -124,36 +129,24 @@ export function BusinessWizard({
 	const steps = isCreate ? CREATE_STEPS : EDIT_STEPS
 	const wizard = useWizardSteps(steps, openAt)
 	const queryClient = useQueryClient()
-	const { currencies, features } = useSession()
-	// POS picks the plan in the wizard's first step; here only while creating, with billing on (a later change is
-	// "Change plan", which asks for a reason).
-	const offerPlan = isCreate && features.billing
-	const plans = useQuery({ queryKey: ["plans"], queryFn: platformApi.plans, enabled: offerPlan })
-	const [planChoice, setPlanChoice] = useState("")
-	const activePlans = (plans.data ?? []).filter((p) => p.is_active)
-	const chosenPlan = activePlans.find((p) => String(p.id) === planChoice)
-	const planLabel = (p: { name: string; currency: string; price: number; cycle: string }) => `${p.name} · ${p.currency} ${p.price.toFixed(2)} / ${p.cycle === "yearly" ? "year" : "month"}`
+	const { currencies } = useSession()
 	const [input, setInput] = useState<ProvisionInput>(() => (detail ? fromDetail(detail) : demo ? { ...EMPTY, code: demo.code } : EMPTY))
 	const isDemo = isCreate && !!demo
 	const [demoDays, setDemoDays] = useState(() => String(demo?.days ?? ""))
 	const [errors, setErrors] = useState<Errors>({})
 	const [saving, setSaving] = useState(false)
 	const [result, setResult] = useState<ProvisionResult | null>(null)
-	// Branding: a logo picked here is uploaded with the save (after the business exists, when creating).
-	const [logoFile, setLogoFile] = useState<File | null>(null)
-	const [logoError, setLogoError] = useState("")
+	// Branding, in the kit's BrandingStep as POS has it: the look (colours, logo presentation, header, type) is the
+	// business's brand; a logo picked here is uploaded with the save (after the business exists, when creating).
+	const initialDraft = useMemo(() => draftFromBrand(detail?.business.brand), [detail])
+	const [draft, setDraft] = useState<BrandingDraft>(initialDraft)
 	const [logoNote, setLogoNote] = useState("")
+	// POS's "Reason (optional)" on the Review step: recorded on every audit row of the save
+	const [reason, setReason] = useState("")
 	const currentLogo = useLogoUrl(detail?.business.id ?? 0, detail?.business.logo_updated_at)
-	const [logoPreview, setLogoPreview] = useState<string | null>(null)
-	useEffect(() => {
-		if (!logoFile || typeof URL.createObjectURL !== "function") {
-			setLogoPreview(null)
-			return
-		}
-		const url = URL.createObjectURL(logoFile)
-		setLogoPreview(url)
-		return () => URL.revokeObjectURL(url)
-	}, [logoFile])
+	// An edit whose header was never arranged keeps the classic one until it is (as POS's classicHeader).
+	const classicHeader = !isCreate && !detail.business.brand?.header_layout && JSON.stringify(draft.layout) === JSON.stringify(initialDraft.layout)
+	const brandToSave = () => brandFromDraft(draft, classicHeader ? "" : serializeHeaderLayout(draft.layout))
 	const catalog = useQuery({ queryKey: ["module-catalog"], queryFn: platformApi.moduleCatalog })
 	const zones = useMemo(() => timezones().map((z) => ({ value: z, label: z })), [])
 	const currencyOptions = (currencies.length ? currencies : [{ code: "AED", name: "UAE Dirham" }]).map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))
@@ -167,14 +160,35 @@ export function BusinessWizard({
 	const problem = (id: WizardStep) => {
 		const found = validateStep(id, input, isCreate)
 		if (id === "profile" && isDemo && demoDaysProblem(demoDays)) found.demo_days = demoDaysProblem(demoDays)
+		if (id === "profile" && draft.shortName.trim().length > 30) found.short_name = "Up to 30 characters"
+		if (id === "profile" && (draft.tagline.trim().length > 80 || draft.tagline.trim().split("\n").length > 2)) found.tagline = "Up to 80 characters on at most two lines"
+		// the kit's picker takes PNG, JPEG or WEBP; the size is checked here (the server checks both again)
+		if (id === "branding" && draft.logoFile) {
+			const logo = logoProblem(draft.logoFile)
+			if (logo) {
+				setErrors({})
+				return `${logo}: choose another file or remove it.`
+			}
+		}
 		setErrors(found)
-		return Object.keys(found).length ? "Check the fields marked in red." : null
+		if (Object.keys(found).length) {
+			// the first field marked in red may be scrolled out of sight: bring it into view and put the cursor in it
+			requestAnimationFrame(() => {
+				const field = document.querySelector<HTMLElement>(".sa-modal .sa-field.has-err")
+				field?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+				field?.querySelector<HTMLElement>("input, textarea, button")?.focus({ preventScroll: true })
+			})
+			return "Check the fields marked in red."
+		}
+		return null
 	}
 
 	// What an edit would change, so Save stays off until something did (as in the POS console's wizard).
 	const profileFor = () => ({ name: input.name.trim(), contact_name: input.contact_name, contact_email: input.contact_email.trim(), contact_phone: input.contact_phone, address: input.address, country: input.country })
 	const changes = (() => {
-		if (!detail) return { profile: true, locale: true, modules: true, logo: !!logoFile }
+		const logo = draft.logoFile !== null || draft.removeLogo
+		const looks = (d: BrandingDraft) => JSON.stringify({ ...d, logoFile: null, logoPreview: null, removeLogo: false })
+		if (!detail) return { profile: true, locale: true, modules: true, logo, brand: true }
 		const b = detail.business
 		const p = profileFor()
 		const before = detail.modules.filter((m) => m.enabled).map((m) => m.key)
@@ -182,10 +196,11 @@ export function BusinessWizard({
 			profile: p.name !== b.name || p.contact_name !== b.contact_name || p.contact_email !== b.contact_email || p.contact_phone !== b.contact_phone || p.address !== b.address || p.country !== b.country,
 			locale: input.currency !== b.currency || input.timezone !== b.timezone,
 			modules: !!catalog.data && (modules.length !== before.length || modules.some((k) => !before.includes(k))),
-			logo: !!logoFile,
+			logo,
+			brand: looks(draft) !== looks(initialDraft),
 		}
 	})()
-	const nothingToSave = !isCreate && !changes.profile && !changes.locale && !changes.modules && !changes.logo
+	const nothingToSave = !isCreate && !changes.profile && !changes.locale && !changes.modules && !changes.logo && !changes.brand
 
 	const refresh = (id: number) => {
 		for (const key of [["businesses"], ["business", id], ["dashboard"], ["audit"], ["settings", id], ["modules", id]]) queryClient.invalidateQueries({ queryKey: key })
@@ -196,36 +211,47 @@ export function BusinessWizard({
 		setSaving(true)
 		wizard.setError(null)
 		try {
-			if (isCreate) {
-				const created = await platformApi.createBusiness({ ...input, code: input.code || slugify(input.name), modules, ...(isDemo ? { demo_days: Number(demoDays) } : {}), ...(chosenPlan ? { plan_id: chosenPlan.id } : {}) })
-				// the business exists now: a failed logo upload does not undo it, it is only reported
-				if (logoFile) {
-					try {
-						await platformApi.uploadLogo(created.business.id, logoFile)
-					} catch (err) {
-						setLogoNote(`The logo was not saved (${errorMessage(err)}). Add it from the business's Logo.`)
-					}
-				}
-				refresh(created.business.id)
-				setResult(created)
-				return
-			}
-			const id = detail.business.id
-			if (changes.profile) await platformApi.updateBusiness(id, profileFor())
-			if (changes.locale) await platformApi.updateLocale(id, { currency: input.currency, timezone: input.timezone })
-			if (changes.modules) await platformApi.updateModules(id, modules)
-			if (logoFile) {
-				await platformApi.uploadLogo(id, logoFile)
-				queryClient.invalidateQueries({ queryKey: ["logo", id] })
-			}
-			refresh(id)
-			onSaved?.("Business details saved")
-			onClose()
+			await withAuditReason(reason, save)
 		} catch (err) {
 			wizard.setError(errorMessage(err, isCreate ? "Couldn't create the business, nothing was saved" : "Couldn't save the changes"))
 		} finally {
 			setSaving(false)
 		}
+	}
+
+	// Every change of one save; the optional reason is recorded on each of their audit rows.
+	async function save() {
+		if (isCreate) {
+			const created = await platformApi.createBusiness({
+				...input,
+				code: input.code || slugify(input.name),
+				modules,
+				brand: brandToSave(),
+				...(isDemo ? { demo_days: Number(demoDays) } : {}),
+			})
+			// the business exists now: a failed logo upload does not undo it, it is only reported
+			if (draft.logoFile) {
+				try {
+					await platformApi.uploadLogo(created.business.id, draft.logoFile)
+				} catch (err) {
+					setLogoNote(`The logo was not saved (${errorMessage(err)}). Add it from the business's Brand colours › Change.`)
+				}
+			}
+			refresh(created.business.id)
+			setResult(created)
+			return
+		}
+		const id = detail.business.id
+		if (changes.profile) await platformApi.updateBusiness(id, profileFor())
+		if (changes.locale) await platformApi.updateLocale(id, { currency: input.currency, timezone: input.timezone })
+		if (changes.modules) await platformApi.updateModules(id, modules)
+		if (changes.brand) await platformApi.saveBrand(id, brandToSave())
+		if (draft.logoFile) await platformApi.uploadLogo(id, draft.logoFile)
+		else if (draft.removeLogo) await platformApi.removeLogo(id)
+		if (changes.logo) queryClient.invalidateQueries({ queryKey: ["logo", id] })
+		refresh(id)
+		onSaved?.("Business details saved")
+		onClose()
 	}
 
 	if (result) {
@@ -258,6 +284,7 @@ export function BusinessWizard({
 	}
 
 	const step = wizard.step.id
+	const timeZoneField = <KitSelectField label="Time zone" required value={input.timezone} options={zones} onChange={(v) => set("timezone", v)} error={errors.timezone} searchable />
 	// Amounts already recorded are in the old currency, so it is fixed once the first invoice or expense exists.
 	const currencyLocked = !!detail && (detail.stats.invoices > 0 || detail.stats.expenses > 0)
 	return (
@@ -279,12 +306,14 @@ export function BusinessWizard({
 			submitLabel={isDemo ? "Create demo" : isCreate ? "Create business" : "Save changes"}
 			submitDisabled={nothingToSave}
 			holdCloseWhileSaving
+			edgeToEdge={step === "branding"}
 		>
 			{step === "profile" && (
 				<>
 					<p className="sa-modal-note">{isCreate ? "Everything is created together; if anything fails, nothing is saved." : "The code cannot be changed. The currency can be changed only until the first invoice or expense."}</p>
+					{/* Two fields to a row, as in POS's first step; the folded owner contact comes last */}
 					<div className="sa-grid-2">
-						<TextField label="Business name" required value={input.name} onChange={(e) => set("name", e.target.value)} error={errors.name} />
+						<TextField label="Business name" required value={input.name} onChange={(e) => set("name", e.target.value)} error={errors.name} hint="Shown in the app, on invoices and in this console." />
 						<TextField
 							label="Code"
 							value={input.code}
@@ -294,7 +323,29 @@ export function BusinessWizard({
 							error={errors.code}
 							hint={isCreate ? "Short unique name; cannot be changed later. Left empty, it is made from the name." : undefined}
 						/>
+					</div>
+					<div className="sa-grid-2">
+						<TextField
+							label="Short name (optional)"
+							value={draft.shortName}
+							placeholder={input.name || "e.g. GULF HAUL"}
+							onChange={(e) => setDraft({ ...draft, shortName: e.target.value })}
+							error={errors.short_name}
+							hint="Shown where the full name doesn't fit (the app's top bar, the invoice letterhead)."
+						/>
+						<TextArea
+							label="Subtitle (optional)"
+							rows={2}
+							value={draft.tagline}
+							placeholder="Transport & logistics"
+							onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
+							error={errors.tagline}
+							hint="The small line under the name in the letterhead. Press Return to split it over two lines."
+						/>
+					</div>
+					<div className="sa-grid-2">
 						<TextField label="Country" required maxLength={2} value={input.country} onChange={(e) => set("country", e.target.value.toUpperCase())} error={errors.country} hint="Two-letter code, e.g. AE" />
+						{isCreate && timeZoneField}
 						<KitSelectField
 							label="Currency"
 							required
@@ -305,63 +356,51 @@ export function BusinessWizard({
 							disabled={currencyLocked}
 							hint={currencyLocked ? "Locked: this business already has invoices or expenses." : undefined}
 						/>
-						<KitSelectField label="Time zone" required value={input.timezone} options={zones} onChange={(v) => set("timezone", v)} error={errors.timezone} searchable />
+						{isCreate && (
+							<>
+								<TextField
+									label="Invoice prefix"
+									required
+									value={input.invoice_prefix}
+									onChange={(e) => set("invoice_prefix", e.target.value.toUpperCase())}
+									error={errors.invoice_prefix}
+									hint={`Numbers invoices as ${input.invoice_prefix || "INV"}-YYYY-0001`}
+								/>
+								<TextField label="Tax name" required value={input.tax_label} onChange={(e) => set("tax_label", e.target.value)} error={errors.tax_label} hint="Printed on invoices, e.g. VAT or GST" />
+								<TextField label="Tax number label" required value={input.tax_id_label} onChange={(e) => set("tax_id_label", e.target.value)} error={errors.tax_id_label} hint="e.g. TRN, GSTIN" />
+							</>
+						)}
+						{/* editing has no invoice fields here (they are in Invoice & tax): Country and Currency pair up, Time zone takes the row */}
+						{!isCreate && <div style={{ gridColumn: "1 / -1" }}>{timeZoneField}</div>}
 					</div>
-					{offerPlan && (
-						<KitSelectField
-							label="Plan"
-							value={planChoice}
-							options={[{ value: "", label: "No plan · Not billed" }, ...activePlans.map((p) => ({ value: String(p.id), label: planLabel(p) }))]}
-							onChange={setPlanChoice}
-							hint={chosenPlan ? (chosenPlan.trial_days > 0 ? `Starts with a ${chosenPlan.trial_days}-day trial.` : "Billed from today.") : "What the business pays. It can be changed later from Change plan."}
-						/>
-					)}
 					{isDemo && <DemoDaysField value={demoDays} onChange={setDemoDays} {...(errors.demo_days ? { error: errors.demo_days } : {})} />}
 					<details className="sa-advanced" open={Boolean(input.contact_name || input.contact_email || input.contact_phone || input.address || errors.contact_email)}>
 						<summary>Owner contact and address (optional)</summary>
+						{/* Contact person and phone side by side, as in POS; the email and the address take full rows */}
 						<div className="sa-grid-2">
 							<TextField label="Contact person" value={input.contact_name} onChange={(e) => set("contact_name", e.target.value)} />
-							<TextField label="Contact email" type="email" value={input.contact_email} onChange={(e) => set("contact_email", e.target.value)} error={errors.contact_email} />
 							<TextField label="Contact phone" value={input.contact_phone} onChange={(e) => set("contact_phone", e.target.value)} />
 						</div>
+						<TextField label="Contact email" type="email" value={input.contact_email} onChange={(e) => set("contact_email", e.target.value)} error={errors.contact_email} />
 						<TextArea label="Address" rows={2} value={input.address} onChange={(e) => set("address", e.target.value)} />
 					</details>
-					{isCreate && (
-						<div className="sa-grid-2" style={{ marginTop: 12 }}>
-							<TextField label="Tax name" required value={input.tax_label} onChange={(e) => set("tax_label", e.target.value)} error={errors.tax_label} hint="Printed on invoices, e.g. VAT or GST" />
-							<TextField label="Tax number label" required value={input.tax_id_label} onChange={(e) => set("tax_id_label", e.target.value)} error={errors.tax_id_label} hint="e.g. TRN, GSTIN" />
-							<TextField label="Invoice prefix" required value={input.invoice_prefix} onChange={(e) => set("invoice_prefix", e.target.value.toUpperCase())} error={errors.invoice_prefix} />
-						</div>
-					)}
 				</>
 			)}
 			{step === "branding" && (
-				<>
-					<p className="sa-modal-note">The logo printed at the top of this business's invoices (optional). PNG, JPEG or WEBP, up to 1 MB; a wide logo on a white background prints best.</p>
-					<div className="logo-preview" style={{ marginBottom: 14 }}>
-						{logoPreview ?? currentLogo ? <img src={(logoPreview ?? currentLogo) as string} alt="Logo preview" /> : <span className="sa-hint">No logo</span>}
-					</div>
-					<div className={logoError ? "sa-field has-err" : "sa-field"}>
-						<label htmlFor="wz-logo">{currentLogo ? "Replace the logo" : "Choose a logo"}</label>
-						<input
-							id="wz-logo"
-							type="file"
-							accept={LOGO_TYPES.join(",")}
-							onChange={(e) => {
-								const chosen = e.target.files?.[0] ?? null
-								const found = chosen ? logoProblem(chosen) : ""
-								setLogoError(found)
-								setLogoFile(found ? null : chosen)
-							}}
-						/>
-						{logoError && <span className="sa-error">{logoError}</span>}
-					</div>
-					{logoFile && (
-						<button type="button" className="sa-link-btn" onClick={() => setLogoFile(null)}>
-							Don't use this file
-						</button>
-					)}
-				</>
+				<BrandingStep
+					draft={draft}
+					onChange={(next) => {
+						// a logo problem shown under the step is about the file that was there: a new pick or a removal clears it
+						if (next.logoFile !== draft.logoFile || next.removeLogo !== draft.removeLogo) wizard.setError(null)
+						setDraft(next)
+					}}
+					savedLogoUrl={currentLogo ?? ""}
+					businessName={input.name}
+					code={input.code || slugify(input.name)}
+					classic={classicHeader}
+					isCreate={isCreate}
+					preview={TRANSPORT_BRANDING_PREVIEW}
+				/>
 			)}
 			{step === "modules" && (
 				<div className="sa-field">
@@ -383,26 +422,58 @@ export function BusinessWizard({
 					<p className="sa-modal-note">
 						The business's first staff member. Staff can do everything in the app, adding more staff included. A password is generated and shown once.
 					</p>
+					{/* the same arrangement as the owner contact: name and phone side by side, the email (the login) on its own row */}
 					<div className="sa-grid-2">
 						<TextField label="Name" required value={input.staff.name} onChange={(e) => setStaff("name", e.target.value)} error={errors.staff_name} />
-						<TextField label="Email" type="email" required value={input.staff.email} onChange={(e) => setStaff("email", e.target.value)} error={errors.staff_email} />
 						<TextField label="Phone" value={input.staff.phone} onChange={(e) => setStaff("phone", e.target.value)} error={errors.staff_phone} hint="10 digits" />
 					</div>
+					<TextField label="Email" type="email" required value={input.staff.email} onChange={(e) => setStaff("email", e.target.value)} error={errors.staff_email} hint="Their sign-in for the app." />
 				</>
 			)}
 			{step === "review" && (
-				<dl className="sa-review">
-					<ReviewRow label="Business" value={`${input.name} (${input.code || slugify(input.name)})`} />
-					{isDemo && <ReviewRow label="Demo period" value={`${demoDays} day${demoDays === "1" ? "" : "s"}, then its users are blocked until it is extended or converted`} />}
-					<ReviewRow label="Locale" value={`${input.country} · ${input.currency} · ${input.timezone}`} />
-					{isCreate && <ReviewRow label="Invoices" value={`${input.invoice_prefix}-YYYY-0001 · ${input.tax_label} / ${input.tax_id_label}`} />}
-					<ReviewRow label="Contact" value={[input.contact_name, input.contact_email, input.contact_phone].filter(Boolean).join(" · ")} />
-					<ReviewRow label="Address" value={input.address} />
-					<ReviewRow label="Logo" value={logoFile ? logoFile.name : detail?.business.logo_updated_at ? "Keep the current logo" : "None"} />
-					{offerPlan && <ReviewRow label="Plan" value={chosenPlan ? planLabel(chosenPlan) : "No plan · Not billed"} />}
-					<ReviewRow label="Modules" value={modules.map(moduleName).join(", ")} />
-					{isCreate && <ReviewRow label="First staff member" value={`${input.staff.name} · ${input.staff.email}`} />}
-				</dl>
+				<>
+					<p className="sa-modal-note">
+						{isCreate
+							? "Creating the business also creates its settings, expense categories, modules and first staff login, all in one go."
+							: nothingToSave
+								? "Nothing has been changed yet. Go back to a step to make an edit."
+								: "Only the marked rows will be written. Each is a separately audited action."}
+					</p>
+					<dl className="sa-review">
+						<ReviewRow label="Business" value={`${input.name} (${input.code || slugify(input.name)})`} />
+						{isDemo && <ReviewRow label="Demo period" value={`${demoDays} day${demoDays === "1" ? "" : "s"}, then its users are blocked until it is extended or converted`} />}
+						<ReviewRow label="Locale" value={`${input.country} · ${input.currency} · ${input.timezone}`} />
+						{isCreate && <ReviewRow label="Invoices" value={`${input.invoice_prefix}-YYYY-0001 · ${input.tax_label} / ${input.tax_id_label}`} />}
+						<ReviewRow label="Contact" value={[input.contact_name, input.contact_email, input.contact_phone].filter(Boolean).join(" · ")} />
+						<ReviewRow label="Address" value={input.address} />
+						<ReviewRow label="Short name" value={draft.shortName || "(falls back to business name)"} changed={!isCreate && changes.brand} />
+						{(() => {
+							const rc = resolveBrandColors({ primary: draft.color, secondary: draft.secondaryColor, navText: draft.navTextColor, onBrandText: draft.onBrandTextColor })
+							const own = defaultColours(draft)
+							return (
+								<>
+									<ReviewRow label="Primary colour" value={own ? "app default" : draft.color} swatch={rc.brand} changed={!isCreate && changes.brand} />
+									<ReviewRow label="Secondary colour" value={draft.secondaryColor || "automatic"} swatch={rc.nav} changed={!isCreate && changes.brand} />
+									<ReviewRow label="Text on primary" value={draft.onBrandTextColor || "automatic"} swatch={rc.onBrand} changed={!isCreate && changes.brand} />
+									<ReviewRow label="Sidebar text" value={draft.navTextColor || "automatic"} swatch={rc.navFg} changed={!isCreate && changes.brand} />
+									<ReviewRow label="Letters avatar" value={draft.logoAvatar ? "on" : "off"} changed={!isCreate && changes.brand} />
+								</>
+							)
+						})()}
+						<ReviewRow
+							label="Letterhead"
+							value={`${LAYOUT_PRESETS.find((p) => p.id === matchingPreset(draft.layout.tree))?.label ?? "custom"} · ${draft.layout.logoShape} logo`}
+							changed={!isCreate && changes.brand}
+						/>
+						<ReviewRow label="Font" value={`${draft.fontFamily in TRANSPORT_FONTS ? draft.fontFamily : "arimo"} · ${draft.fontScale}`} changed={!isCreate && changes.brand} />
+						<ReviewRow label="Logo" value={draft.logoFile ? draft.logoFile.name : draft.removeLogo ? "removed" : detail?.business.logo_updated_at ? "already set" : ""} changed={!isCreate && changes.logo} />
+						<ReviewRow label="Modules" value={modules.map(moduleName).join(", ")} />
+						{isCreate && <ReviewRow label="First staff member" value={`${input.staff.name} · ${input.staff.email}`} />}
+					</dl>
+					<div style={{ marginTop: 14 }}>
+						<ReasonField value={reason} onChange={setReason} required={false} />
+					</div>
+				</>
 			)}
 		</WizardFrame>
 	)

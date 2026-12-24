@@ -147,7 +147,7 @@ export function BusinessesPage() {
 								<tr>
 									<th className="sa-col-biz">Business</th>
 									<th className="sa-col-code">Code</th>
-									<th className="sa-col-plan">Plan</th>
+									<th className="sa-col-billing">Subscription</th>
 									<th className="sa-col-status">Status</th>
 									<th className="sa-col-langs">Seats</th>
 									<th className="sa-col-renewal">{demo ? "Demo ends" : "Renewal"}</th>
@@ -157,7 +157,7 @@ export function BusinessesPage() {
 							</thead>
 							<tbody>
 								{query.data.rows.map((b) => {
-									const overdue = !!b.plan_period_end && new Date(b.plan_period_end) < new Date()
+									const overdue = !!b.subscription_period_end && new Date(b.subscription_period_end) < new Date()
 									return (
 										<tr
 											key={b.id}
@@ -181,12 +181,12 @@ export function BusinessesPage() {
 											<td className="sa-col-code">
 												<code>{b.code}</code>
 											</td>
-											<td className="sa-col-plan">
-												{(features.billing && b.plan_name) || "Not billed"}
-												{/* as POS: the plan's price under its name (Transport has no packages; without a plan, the locale) */}
+											<td className="sa-col-billing">
+												{features.billing && b.subscribed ? "Subscribed" : "Not billed"}
+												{/* the subscription's price under it; without one, the business's locale */}
 												<span className="sa-biz-sub">
-													{features.billing && b.plan_name && b.plan_price > 0
-														? `${b.plan_currency} ${b.plan_price.toFixed(2)} / ${b.plan_cycle === "yearly" ? "year" : "month"}`
+													{features.billing && b.subscribed && b.subscription_price > 0
+														? `${b.subscription_currency} ${b.subscription_price.toFixed(2)} / ${b.subscription_cycle === "yearly" ? "year" : "month"}`
 														: `${b.currency} · ${b.timezone}`}
 												</span>
 											</td>
@@ -202,8 +202,8 @@ export function BusinessesPage() {
 											<td className="sa-col-renewal">
 												{demo ? (
 													<DemoExpiryChip expiresAt={b.demo_expires_at} />
-												) : features.billing && b.plan_period_end ? (
-													<span style={{ color: overdue ? "var(--sa-red)" : undefined }}>{formatDate(b.plan_period_end)}</span>
+												) : features.billing && b.subscription_period_end ? (
+													<span style={{ color: overdue ? "var(--sa-red)" : undefined }}>{formatDate(b.subscription_period_end)}</span>
 												) : (
 													"—"
 												)}

@@ -7,20 +7,23 @@ import type { StyleProp, ViewStyle } from "react-native"
 
 import { colors, fonts, radius, SCREEN_PADDING, tones } from "@/theme/theme"
 import type { Tone } from "@/theme/theme"
+import { useAccent } from "@/theme/brand"
+import type { Accent } from "@/theme/brand"
 import { Icon } from "./icon"
 import type { IconName } from "./icon"
 import { Txt } from "./text"
 
 type ButtonKind = "primary" | "outline" | "danger" | "dangerOutline" | "soft" | "plain"
 
-const BUTTONS: Record<ButtonKind, { bg: string; pressed: string; fg: string; border?: string }> = {
-	primary: { bg: colors.accent, pressed: colors.accentPressed, fg: "#FFFFFF" },
+// The accent buttons take the business's brand colour when it has one (see theme/brand.ts).
+const buttons = (a: Accent): Record<ButtonKind, { bg: string; pressed: string; fg: string; border?: string }> => ({
+	primary: { bg: a.accent, pressed: a.accentPressed, fg: a.onAccent },
 	outline: { bg: colors.card, pressed: colors.track, fg: colors.ink, border: colors.inputLine },
 	danger: { bg: colors.danger, pressed: colors.dangerPressed, fg: "#FFFFFF" },
 	dangerOutline: { bg: colors.card, pressed: colors.dangerSoft, fg: colors.danger, border: colors.dangerBorder },
-	soft: { bg: colors.accentSoft, pressed: colors.accentSoftPressed, fg: colors.accent },
-	plain: { bg: "transparent", pressed: colors.track, fg: colors.accent },
-}
+	soft: { bg: a.accentSoft, pressed: a.accentSoftPressed, fg: a.accent },
+	plain: { bg: "transparent", pressed: colors.track, fg: a.accent },
+})
 
 interface ButtonProps {
 	label: string
@@ -36,7 +39,7 @@ interface ButtonProps {
 }
 
 export function Button({ label, onPress, kind = "primary", icon, busy = false, disabled = false, small = false, style, accessibilityLabel }: ButtonProps) {
-	const look = BUTTONS[kind]
+	const look = buttons(useAccent())[kind]
 	const off = disabled || busy
 	return (
 		<Pressable
@@ -73,6 +76,7 @@ interface IconButtonProps {
 }
 
 export function IconButton({ icon, label, onPress, kind = "circle", disabled = false, color, marked = false }: IconButtonProps) {
+	const accent = useAccent()
 	return (
 		<Pressable
 			accessibilityRole="button"
@@ -81,10 +85,10 @@ export function IconButton({ icon, label, onPress, kind = "circle", disabled = f
 			disabled={disabled}
 			onPress={onPress}
 			hitSlop={2}
-			style={({ pressed }) => [styles.icon, styles[kind], { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}
+			style={({ pressed }) => [styles.icon, styles[kind], kind === "add" && { backgroundColor: accent.accent }, { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}
 		>
-			<Icon name={icon} size={kind === "add" ? 22 : 20} strokeWidth={kind === "add" ? 2.2 : 2} color={color ?? (kind === "add" ? "#FFFFFF" : colors.ink)} />
-			{marked ? <View style={styles.dot} /> : null}
+			<Icon name={icon} size={kind === "add" ? 22 : 20} strokeWidth={kind === "add" ? 2.2 : 2} color={color ?? (kind === "add" ? accent.onAccent : colors.ink)} />
+			{marked ? <View style={[styles.dot, { backgroundColor: accent.accent }]} /> : null}
 		</Pressable>
 	)
 }
@@ -121,6 +125,8 @@ interface ChoiceProps<T extends string> {
 /** One row of filter chips that scrolls sideways to the edges of the screen. */
 export function Chips<T extends string>({ options, value, onChange, label }: ChoiceProps<T>) {
 	const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+	const accent = useAccent()
+	const activeChip = accent.branded ? { backgroundColor: accent.accent, borderColor: accent.accent } : styles.chipActive
 	return (
 		<ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.chipsRow} contentContainerStyle={styles.chips}>
 			{options.map((option) => {
@@ -133,9 +139,9 @@ export function Chips<T extends string>({ options, value, onChange, label }: Cho
 						onPress={() => onChange(option.value)}
 						onLayout={active ? (event) => scroll.current?.scrollTo({ x: Math.max(0, event.nativeEvent.layout.x - 80), animated: false }) : undefined}
 						hitSlop={{ top: 4, bottom: 4 }}
-						style={[styles.chip, active && styles.chipActive]}
+						style={[styles.chip, active && activeChip]}
 					>
-						<Txt v="label" color={active ? "#FFFFFF" : colors.chipText}>
+						<Txt v="label" color={active ? accent.onAccent : colors.chipText}>
 							{option.label}
 						</Txt>
 					</Pressable>
@@ -147,13 +153,14 @@ export function Chips<T extends string>({ options, value, onChange, label }: Cho
 
 /** Choices that wrap over several lines, as used for the payment mode. */
 export function ChoiceChips<T extends string>({ options, value, onChange, label, disabled }: ChoiceProps<T>) {
+	const accent = useAccent()
 	return (
 		<View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.choices}>
 			{options.map((option) => {
 				const active = option.value === value
 				return (
-					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.choice, active && styles.choiceActive]}>
-						<Txt v="strong" color={active ? colors.accent : colors.textLabel}>
+					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.choice, active && { backgroundColor: accent.accentSoft, borderColor: accent.accent }]}>
+						<Txt v="strong" color={active ? accent.accent : colors.textLabel}>
 							{option.label}
 						</Txt>
 					</Pressable>
@@ -165,12 +172,14 @@ export function ChoiceChips<T extends string>({ options, value, onChange, label,
 
 /** Choices as a two-column grid of tiles with an icon, as used for the payment mode. */
 export function TileChoices<T extends string>({ options, value, onChange, label, disabled, icons }: ChoiceProps<T> & { icons: Record<T, IconName> }) {
+	const accent = useAccent()
+	const activeTile = accent.branded ? { borderWidth: 1.5, borderColor: accent.accent, backgroundColor: accent.accentSoft } : styles.tileActive
 	return (
 		<View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.tiles}>
 			{options.map((option) => {
 				const active = option.value === value
 				return (
-					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.tile, active && styles.tileActive]}>
+					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.tile, active && activeTile]}>
 						<Icon name={icons[option.value]} size={20} strokeWidth={1.8} color={colors.ink} />
 						<Txt v="label" numberOfLines={1} style={{ flexShrink: 1 }}>
 							{option.label}
@@ -183,13 +192,15 @@ export function TileChoices<T extends string>({ options, value, onChange, label,
 }
 
 export function Segmented<T extends string>({ options, value, onChange, label, disabled }: ChoiceProps<T>) {
+	const accent = useAccent()
+	const activeSegment = accent.branded ? { backgroundColor: accent.accent } : styles.segmentActive
 	return (
 		<View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segmented}>
 			{options.map((option) => {
 				const active = option.value === value
 				return (
-					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.segment, active && styles.segmentActive]}>
-						<Txt v="strong" color={active ? "#FFFFFF" : colors.textMuted} numberOfLines={1}>
+					<Pressable key={option.value} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} onPress={() => onChange(option.value)} style={[styles.segment, active && activeSegment]}>
+						<Txt v="strong" color={active ? accent.onAccent : colors.textMuted} numberOfLines={1}>
 							{option.label}
 						</Txt>
 					</Pressable>
@@ -200,6 +211,7 @@ export function Segmented<T extends string>({ options, value, onChange, label, d
 }
 
 export function SwitchRow({ label, note, value, onChange, disabled }: { label: string; note?: string; value: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
+	const accent = useAccent()
 	return (
 		<Pressable accessibilityRole="switch" accessibilityLabel={note ? `${label}. ${note}` : label} accessibilityState={{ checked: value, disabled }} disabled={disabled} onPress={() => onChange(!value)} style={styles.switchRow}>
 			<View style={{ flex: 1 }}>
@@ -211,7 +223,7 @@ export function SwitchRow({ label, note, value, onChange, disabled }: { label: s
 				) : null}
 			</View>
 			<View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-				<Switch value={value} disabled={disabled} trackColor={{ false: colors.switchOff, true: colors.accent }} thumbColor="#FFFFFF" ios_backgroundColor={colors.switchOff} />
+				<Switch value={value} disabled={disabled} trackColor={{ false: colors.switchOff, true: accent.accent }} thumbColor="#FFFFFF" ios_backgroundColor={colors.switchOff} />
 			</View>
 		</Pressable>
 	)
@@ -244,9 +256,10 @@ export function IconTile({ icon, tone, size = 40, round = false }: { icon: IconN
 }
 
 export function TextLink({ label, onPress }: { label: string; onPress: () => void }) {
+	const accent = useAccent()
 	return (
 		<Pressable accessibilityRole="button" onPress={onPress} hitSlop={12} style={({ pressed }) => ({ paddingVertical: 8, opacity: pressed ? 0.6 : 1 })}>
-			<Txt v="label" color={colors.accent}>
+			<Txt v="label" color={accent.accent}>
 				{label}
 			</Txt>
 		</Pressable>

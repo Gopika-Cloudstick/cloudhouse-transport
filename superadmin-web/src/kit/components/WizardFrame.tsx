@@ -7,28 +7,9 @@ import { useState, type FormEvent, type ReactNode } from "react";
  * body scrolls, so the actions are always reachable. In create mode a step not
  * reached yet is disabled: jumping past a required field would only fail
  * validation later. A product supplies its steps, what each one shows and
- * checks, and what saving does; the ERP's own "Customer & plan" step (create
- * only) is the same for every product. */
+ * checks, and what saving does. */
 
 export type WizardStepDef<Id extends string = string> = { id: Id; label: string };
-
-/* The ERP's own first step on CREATE: which ERP customer the business belongs
- * to and which ERP plan bills it. After the product has created the business,
- * onCreated links it in the ERP. When the chosen ERP plan maps to a product
- * tier / package, tierId locks that field. */
-export type ErpWizardStep = {
-  label: string;
-  content: ReactNode;
-  problem: () => string | null;
-  review?: ReactNode;
-  tierId?: number | null;
-  onCreated: (created: { id: number; code: string; name: string }) => Promise<void>;
-};
-
-/** The step list with the ERP step first on create. */
-export function withErpStep<Id extends string>(steps: WizardStepDef<Id>[], isCreate: boolean, erpStep?: ErpWizardStep): WizardStepDef<Id | "erp">[] {
-  return isCreate && erpStep ? [{ id: "erp", label: erpStep.label }, ...steps] : steps;
-}
 
 /** Step position, the steps already reached, and the step's error. */
 export function useWizardSteps<Id extends string>(steps: WizardStepDef<Id>[], openAt: string) {

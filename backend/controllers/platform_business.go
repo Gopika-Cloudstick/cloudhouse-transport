@@ -23,13 +23,13 @@ type BusinessRow struct {
 	UserCount    int64      `json:"user_count"`
 	InvoiceCount int64      `json:"invoice_count"`
 	LastLoginAt  *time.Time `json:"last_login_at"`
-	// The business's plan and the end of its current period, from the billing pack ("" / nil when it has none).
-	PlanName      string     `json:"plan_name"`
-	PlanPeriodEnd *time.Time `json:"plan_period_end"`
-	// The subscription's price, for the list's Plan column ("AED 99.00 / month"), as POS shows the plan's price there.
-	PlanPrice    decimal.Decimal `json:"plan_price"`
-	PlanCurrency string          `json:"plan_currency"`
-	PlanCycle    string          `json:"plan_cycle"`
+	// The business's subscription (billing pack): whether it has one, the end of its current period and its price,
+	// for the list's Subscription column ("AED 99.00 / month"); false / nil / 0 / "" without one.
+	Subscribed            bool            `json:"subscribed"`
+	SubscriptionPeriodEnd *time.Time      `json:"subscription_period_end"`
+	SubscriptionPrice     decimal.Decimal `json:"subscription_price"`
+	SubscriptionCurrency  string          `json:"subscription_currency"`
+	SubscriptionCycle     string          `json:"subscription_cycle"`
 	// What is still owed on due charges (the POS list's "… due" chip), in the charges' currency.
 	BalanceDue      decimal.Decimal `json:"balance_due"`
 	BalanceCurrency string          `json:"balance_currency"`
@@ -54,11 +54,11 @@ const businessListSelect = `businesses.id, businesses.name, businesses.code, bus
 	businesses.status_changed_at, businesses.contact_name, businesses.contact_email, businesses.contact_phone, businesses.address,
 	businesses.country, businesses.currency, businesses.timezone, businesses.logo_updated_at, businesses.deletion_requested_at,
 	businesses.purge_after, businesses.access_mode, businesses.demo_expires_at, businesses.created_at, businesses.updated_at,
-	(SELECT p.name FROM business_subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.business_id = businesses.id) AS plan_name,
-	(SELECT s.period_end FROM business_subscriptions s WHERE s.business_id = businesses.id) AS plan_period_end,
-	COALESCE((SELECT s.price FROM business_subscriptions s WHERE s.business_id = businesses.id), 0) AS plan_price,
-	COALESCE((SELECT s.currency FROM business_subscriptions s WHERE s.business_id = businesses.id), '') AS plan_currency,
-	COALESCE((SELECT s.cycle FROM business_subscriptions s WHERE s.business_id = businesses.id), '') AS plan_cycle,
+	EXISTS (SELECT 1 FROM business_subscriptions s WHERE s.business_id = businesses.id) AS subscribed,
+	(SELECT s.period_end FROM business_subscriptions s WHERE s.business_id = businesses.id) AS subscription_period_end,
+	COALESCE((SELECT s.price FROM business_subscriptions s WHERE s.business_id = businesses.id), 0) AS subscription_price,
+	COALESCE((SELECT s.currency FROM business_subscriptions s WHERE s.business_id = businesses.id), '') AS subscription_currency,
+	COALESCE((SELECT s.cycle FROM business_subscriptions s WHERE s.business_id = businesses.id), '') AS subscription_cycle,
 	(SELECT COALESCE(SUM(c.amount - COALESCE((SELECT SUM(p.amount) FROM business_payments p WHERE p.business_id = c.business_id AND p.charge_id = c.id), 0)), 0)
 		FROM business_charges c WHERE c.business_id = businesses.id AND c.status = 'due') AS balance_due,
 	(SELECT COALESCE(min(c.currency), '') FROM business_charges c WHERE c.business_id = businesses.id AND c.status = 'due') AS balance_currency,

@@ -2,15 +2,11 @@ package controllers
 
 import (
 	"errors"
-	"net/http"
 	"strings"
-
-	"github.com/labstack/echo/v4"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"cloudhouse-transport/auth"
 	"cloudhouse-transport/config"
 	"cloudhouse-transport/models"
 )
@@ -21,20 +17,6 @@ import (
 
 // errLastStaff stops a change that would leave a business with nobody who can sign in to it.
 var errLastStaff = errors.New("last active staff member")
-
-// errPlanLimit is the plan's active-user limit (optional billing pack); its text is shown as it is.
-type errPlanLimit struct{ message string }
-
-func (e errPlanLimit) Error() string { return e.message }
-
-// planLimitResponse answers 409 with the plan's message when err is the plan limit.
-func planLimitResponse(c echo.Context, err error) (error, bool) {
-	var limit errPlanLimit
-	if errors.As(err, &limit) {
-		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": limit.message}), true
-	}
-	return nil, false
-}
 
 // memberSelect returns the user's details with the role and active status of their membership.
 const memberSelect = "users.id, users.name, users.email, users.phone, users.address, users.city, users.postal_code, " +
@@ -78,11 +60,6 @@ func createMember(tx *gorm.DB, businessID uint, user *models.User, createdBy *ui
 		return err
 	}
 	active := user.IsActive == nil || *user.IsActive
-	if active {
-		if message := auth.StaffLimitError(tx, businessID); message != "" {
-			return errPlanLimit{message}
-		}
-	}
 	membership := models.BusinessMembership{UserID: user.ID, BusinessID: businessID, Role: user.Role, IsActive: active, CreatedBy: createdBy}
 	// scope: membership.BusinessID set above
 	return tx.Create(&membership).Error
@@ -124,11 +101,6 @@ func setMemberActive(tx *gorm.DB, businessID, userID uint, active bool) error {
 		}
 		if count <= 1 {
 			return errLastStaff
-		}
-	}
-	if active && !target.IsActive {
-		if message := auth.StaffLimitError(tx, businessID); message != "" {
-			return errPlanLimit{message}
 		}
 	}
 	if err := tx.Scopes(ForBusiness(businessID, "business_memberships")).Model(&models.BusinessMembership{}).

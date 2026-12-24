@@ -11,18 +11,11 @@ interface FieldProps {
 	required?: boolean
 }
 
-function FieldFrame({ id, label, error, hint, required, children }: FieldProps & { id: string; children: ReactNode }) {
+function FieldFrame({ id, label, error, hint, children }: FieldProps & { id: string; children: ReactNode }) {
 	return (
 		<div className={`sa-field${error ? " has-err" : ""}`}>
-			<label htmlFor={id}>
-				{label}
-				{required && (
-					<span className="required" aria-hidden="true">
-						{" "}
-						*
-					</span>
-				)}
-			</label>
+			{/* no "*" on required fields, as in POS: the input is marked required and a missing value is named under it */}
+			<label htmlFor={id}>{label}</label>
 			{children}
 			{hint && !error && <span className="sa-hint">{hint}</span>}
 			{error && (

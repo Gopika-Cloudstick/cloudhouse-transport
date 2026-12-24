@@ -54,9 +54,8 @@ type ProvisionInput struct {
 	Modules []string `json:"modules"`
 	// DemoDays makes the new business a demo that runs this many days (1 to 365); nil makes a production business.
 	DemoDays *int `json:"demo_days"`
-	// PlanID puts the new business on a plan straight away (billing pack only), as POS's wizard picks the plan while
-	// creating; nil or 0 leaves it "No plan · Not billed".
-	PlanID *uint `json:"plan_id"`
+	// Brand is the look set in the wizard's Branding step (optional: the default look without it).
+	Brand models.Brand `json:"brand"`
 }
 
 // slugify makes a business code from its name: lower-case letters, digits and dashes.
@@ -147,6 +146,9 @@ func cleanProvisionInput(input *ProvisionInput) string {
 	if len([]rune(input.TaxLabel)) > 20 || len([]rune(input.TaxIDLabel)) > 20 {
 		return "Tax name and tax number label can be up to 20 characters"
 	}
+	if message := cleanBrand(&input.Brand); message != "" {
+		return message
+	}
 	if !invoicePrefixPattern.MatchString(input.InvoicePrefix) {
 		return "Invoice prefix can have letters and numbers only, up to 10 characters"
 	}
@@ -204,7 +206,7 @@ func provisionBusiness(c echo.Context, input ProvisionInput) (ProvisionResult, e
 		business := models.Business{
 			Name: input.Name, Code: input.Code, Status: models.BusinessActive, ContactName: input.ContactName,
 			ContactEmail: input.ContactEmail, ContactPhone: input.ContactPhone, Address: input.Address, Country: input.Country,
-			Currency: input.Currency, Timezone: input.Timezone, AccessMode: models.AccessProduction,
+			Currency: input.Currency, Timezone: input.Timezone, AccessMode: models.AccessProduction, Brand: input.Brand,
 		}
 		if input.DemoDays != nil {
 			end := demoEnd(time.Now(), *input.DemoDays)
@@ -237,14 +239,6 @@ func provisionBusiness(c echo.Context, input ProvisionInput) (ProvisionResult, e
 		if err := provisionModules(tx, business.ID, input.Modules); err != nil {
 			return err
 		}
-		planName := ""
-		if input.PlanID != nil && *input.PlanID != 0 {
-			name, err := subscribeNewBusiness(tx, business, *input.PlanID, admin.Email)
-			if err != nil {
-				return err
-			}
-			planName = name
-		}
 		user := models.User{Name: input.Staff.Name, Email: input.Staff.Email, Phone: input.Staff.Phone, PasswordHash: hash,
 			Role: auth.RoleStaff, IsActive: &active}
 		if err := createMember(tx, business.ID, &user, nil); err != nil {
@@ -252,7 +246,7 @@ func provisionBusiness(c echo.Context, input ProvisionInput) (ProvisionResult, e
 		}
 		result.Business, result.Staff, result.Password = business, user, password
 		return WriteAudit(tx, c, AuditEntry{Action: AuditBusinessCreate, Business: &business, After: echo.Map{
-			"business": business, "staff_user_id": user.ID, "staff_email": user.Email, "modules": input.Modules, "plan": planName,
+			"business": business, "staff_user_id": user.ID, "staff_email": user.Email, "modules": input.Modules,
 		}})
 	})
 	return result, err
