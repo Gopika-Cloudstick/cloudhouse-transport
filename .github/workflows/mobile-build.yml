@@ -1,0 +1,135 @@
+name: Mobile build (GitHub runners)
+
+# Builds run ON GitHub (eas build --local), so they do not use the EAS cloud build quota.
+# EAS is only used to hold the signing credentials.
+# This file lives in GitLab: GitHub is a push mirror, so never edit it on GitHub.
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform
+        type: choice
+        options: [all, android, ios]
+        default: android
+      profile:
+        description: Build profile
+        type: choice
+        options: [development, preview, production]
+        default: preview
+      submit_ios:
+        description: Upload the iOS build to TestFlight (production profile only)
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "mobile-v*"
+
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PROFILE: ${{ github.event_name == 'push' && 'production' || inputs.profile }}
+  PLATFORM: ${{ github.event_name == 'push' && 'all' || inputs.platform }}
+  SUBMIT_IOS: ${{ github.event_name == 'push' && 'true' || inputs.submit_ios }}
+  EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+  # app.config.ts stops preview / production builds unless this is an https:// address
+  EXPO_PUBLIC_API_URL: ${{ secrets.EXPO_PUBLIC_API_URL }}
+  EXPO_ASC_API_KEY_PATH: ${{ github.workspace }}/AuthKey.p8
+  EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+  EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+  EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+  EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
+
+jobs:
+  android:
+    permissions:
+      contents: write
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Build Android
+        run: npx --yes eas-cli@latest build --platform android --profile "$PROFILE" --local --non-interactive --output "$GITHUB_WORKSPACE/cloudhouse-android-$PROFILE.${{ env.PROFILE == 'production' && 'aab' || 'apk' }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudhouse-android-${{ env.PROFILE }}
+          path: cloudhouse-android-*
+          retention-days: 30
+
+      - name: Publish to GitHub Release (fixed download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILE=$(ls "$GITHUB_WORKSPACE"/cloudhouse-android-* | head -n 1)
+          TAG="android-$PROFILE"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "Android $PROFILE (latest)" --notes "Latest Android $PROFILE build. Updated on every run."
+          gh release upload "$TAG" "$FILE" --clobber
+          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$FILE")" >> "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'ios'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Write App Store Connect key
+        shell: bash
+        run: printf '%s\n' "${{ secrets.ASC_KEY_P8 }}" > "$EXPO_ASC_API_KEY_PATH"
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Build iOS
+        run: npx --yes eas-cli@latest build --platform ios --profile "$PROFILE" --local --non-interactive --output "$GITHUB_WORKSPACE/cloudhouse-ios-$PROFILE.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudhouse-ios-${{ env.PROFILE }}
+          path: cloudhouse-ios-*.ipa
+          retention-days: 30
+      - name: Upload to TestFlight
+        id: testflight
+        # eas.json only has a "production" submit profile, and only production builds can go to TestFlight
+        if: env.SUBMIT_IOS == 'true' && env.PROFILE == 'production'
+        run: npx --yes eas-cli@latest submit --platform ios --profile production --path "$GITHUB_WORKSPACE/cloudhouse-ios-$PROFILE.ipa" --non-interactive
+      - name: Build summary
+        if: always()
+        shell: bash
+        run: |
+          # the app version lives in app.config.ts (there is no app.json)
+          VERSION=$(APP_VARIANT="$PROFILE" npx expo config --json 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).version)}catch{console.log('unknown')}})")
+          if [ "$PROFILE" = "development" ]; then BUNDLE="com.cloudhouse.transport.dev"; else BUNDLE="com.cloudhouse.transport"; fi
+          FILE="$GITHUB_WORKSPACE/cloudhouse-ios-$PROFILE.ipa"
+          SIZE=$( [ -f "$FILE" ] && du -h "$FILE" | cut -f1 || echo "not built" )
+          if [ "$SUBMIT_IOS" = "true" ] && [ "$PROFILE" = "production" ]; then TF="${{ steps.testflight.outcome }}"; else TF="not requested"; fi
+          {
+            echo "## iOS build"
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Profile | $PROFILE |"
+            echo "| App version | $VERSION |"
+            echo "| Bundle ID | $BUNDLE |"
+            echo "| Commit | \`${GITHUB_SHA::7}\` |"
+            echo "| Run number | #$GITHUB_RUN_NUMBER |"
+            echo "| IPA size | $SIZE |"
+            echo "| TestFlight upload | $TF |"
+            echo "| Download | Artifacts section below (kept 30 days) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove key
+        if: always()
+        shell: bash
+        run: rm -f "$EXPO_ASC_API_KEY_PATH"
