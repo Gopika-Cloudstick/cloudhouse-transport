@@ -31,7 +31,6 @@ interface NavEntry {
 	icon: IconName
 	title: string
 	subtitle: string
-	billing?: boolean
 }
 
 // Grouped like every CloudHouse console: a short uppercase label over a few icon-led rows.
@@ -40,7 +39,6 @@ const NAV: { group: string; items: NavEntry[] }[] = [
 		group: "Main Navigation",
 		items: [
 			{ to: "/", label: "Businesses", icon: "building", title: "Businesses", subtitle: "Every transport business on the platform, and what each can use." },
-			{ to: "/plans", label: "Plans & Tiers", icon: "layers", title: "Plans & Tiers", subtitle: "What a business pays: price, cycle, user limit and modules.", billing: true },
 		],
 	},
 	{
@@ -64,7 +62,7 @@ function currentEntry(pathname: string): NavEntry {
 /** The console frame, the same as the other CloudHouse super admins: a white sidebar with the CloudHouse mark, a top bar
  * naming the open page, four summary cards, then the page itself. */
 export function Shell() {
-	const { admin, signOut, features } = useSession()
+	const { admin, signOut } = useSession()
 	const navigate = useNavigate()
 	const pathname = useLocation().pathname
 	const [detailBar, setDetailBar] = useState<HTMLDivElement | null>(null)
@@ -75,7 +73,6 @@ export function Shell() {
 	const context: ShellContext = { detailBar, openWizard: (detail, openAt = "profile", onSaved, demo) => setWizard({ detail, openAt, onSaved, demo }) }
 
 	const overview = useQuery({ queryKey: ["dashboard"], queryFn: platformApi.dashboard, enabled: showCards })
-	const plans = useQuery({ queryKey: ["plans"], queryFn: platformApi.plans, enabled: showCards && features.billing })
 	const counts = overview.data
 
 	const card = (icon: IconName, tone: string, value: number | undefined, label: string) => (
@@ -105,9 +102,7 @@ export function Shell() {
 					{NAV.map((group) => (
 						<div className="sa-nav-group" key={group.group}>
 							<p className="sa-nav-label">{group.group}</p>
-							{group.items
-								.filter((item) => !item.billing || features.billing)
-								.map((item) => (
+							{group.items.map((item) => (
 									<button
 										key={item.label}
 										type="button"
@@ -168,7 +163,7 @@ export function Shell() {
 						{card("building", "violet", counts?.businesses.total, "Businesses")}
 						{card("building", "green", counts?.businesses.by_status.active, "Active")}
 						{card("building", "amber", counts?.businesses.by_status.suspended, "Suspended")}
-						{features.billing ? card("layers", "blue", plans.data?.length, "Plans") : card("user", "blue", counts?.totals.active_users, "Active users")}
+						{card("user", "blue", counts?.totals.active_users, "Active users")}
 					</div>
 				)}
 

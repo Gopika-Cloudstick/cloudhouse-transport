@@ -3,13 +3,27 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
 import { toast } from "../../ui/toast"
-import type { BillingOverview, BillingPayment, Charge, SubscriptionStatus } from "../../api/types"
+import type { BillingCycle, BillingOverview, BillingPayment, Charge, Subscription, SubscriptionEvent, SubscriptionStatus } from "../../api/types"
 import { Alert, EmptyState, ErrorState, Loading } from "../../ui/Feedback"
 import { KitSelectField, TextField } from "../../ui/Form"
 import { ConfirmWithReason, Modal, ReasonBox } from "../../ui/Dialogs"
 import { formatDate, formatDateTime } from "../../ui/Status"
-import { MONEY, cycleLabel } from "./PlansPage"
 import { TruncText } from "../../kit/components/TruncText"
+import { useSession } from "../../auth/session"
+
+/** An amount as the server takes it: up to 10 digits and 2 decimals. */
+export const MONEY = /^\d{1,10}(\.\d{1,2})?$/
+
+export function cycleLabel(cycle: string): string {
+	return cycle === "yearly" ? "year" : "month"
+}
+
+const EVENT_LABEL: Record<SubscriptionEvent["event"], string> = {
+	assigned: "Subscription started",
+	changed: "Price or terms changed",
+	status_changed: "Status changed",
+	automatic: "Status changed automatically",
+}
 
 export const SUBSCRIPTION_STATUS: Record<SubscriptionStatus, { label: string; note: string }> = {
 	trial: { label: "Trial", note: "Works normally until the trial ends." },
@@ -43,8 +57,8 @@ function money(amount: number, currency: string) {
 
 type Dialog = { kind: "assign" } | { kind: "status" } | { kind: "charge" } | { kind: "pay"; charge: Charge } | { kind: "cancel"; charge: Charge }
 
-/** The optional billing pack for one business: plan, status, charges and payments recorded by hand. */
-export function BillingTab({ businessId }: { businessId: number }) {
+/** The optional billing pack for one business: what it pays, its status, charges and payments recorded by hand. */
+export function BillingTab({ businessId, currency }: { businessId: number; currency: string }) {
 	const queryClient = useQueryClient()
 	const billing = useQuery({ queryKey: ["billing", businessId], queryFn: () => platformApi.billing(businessId) })
 	const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -56,7 +70,7 @@ export function BillingTab({ businessId }: { businessId: number }) {
 	}
 	if (billing.isPending) return <Loading label="Loading billing" />
 	if (billing.isError) return <ErrorState message={errorMessage(billing.error)} onRetry={() => billing.refetch()} />
-	const { subscription, plan, charges, history, active_users } = billing.data
+	const { subscription, charges, history } = billing.data
 	return (
 		<>
 			<Alert kind="info">
@@ -72,11 +86,11 @@ export function BillingTab({ businessId }: { businessId: number }) {
 							</button>
 						)}
 						<button type="button" className="sa-btn primary" onClick={() => setDialog({ kind: "assign" })}>
-							{subscription ? "Change plan" : "Assign a plan"}
+							{subscription ? "Change price" : "Set up subscription"}
 						</button>
 					</div>
 				</div>
-				{!subscription || !plan ? (
+				{!subscription ? (
 					<EmptyState title="No subscription">This business is not limited by billing.</EmptyState>
 				) : (
 					<>
@@ -85,8 +99,6 @@ export function BillingTab({ businessId }: { businessId: number }) {
 							<Alert kind="error">Nobody in this business can sign in because of its subscription.</Alert>
 						)}
 						<dl className="sa-kv">
-							<dt>Plan</dt>
-							<dd>{plan.name}</dd>
 							<dt>Status</dt>
 							<dd>
 								<SubscriptionPill status={subscription.status} /> {subscription.status_reason && <span className="sa-biz-sub">{subscription.status_reason}</span>}
@@ -99,12 +111,12 @@ export function BillingTab({ businessId }: { businessId: number }) {
 							<dd>
 								{formatDate(subscription.starts_on)} – {subscription.period_end ? formatDate(subscription.period_end) : "open-ended"} · {subscription.grace_days} days' grace
 							</dd>
-							<dt>Active users</dt>
-							<dd>
-								{active_users} of {plan.max_staff ?? "unlimited"}
-							</dd>
-							<dt>Modules in use</dt>
-							<dd>{billing.data.effective_modules.join(", ")}</dd>
+							{subscription.notes && (
+								<>
+									<dt>Notes</dt>
+									<dd>{subscription.notes}</dd>
+								</>
+							)}
 						</dl>
 					</>
 				)}
@@ -176,7 +188,7 @@ export function BillingTab({ businessId }: { businessId: number }) {
 							<thead>
 								<tr>
 									<th>When</th>
-									<th>Plan</th>
+									<th>Change</th>
 									<th>Status</th>
 									<th>By</th>
 									<th>Reason</th>
@@ -186,7 +198,7 @@ export function BillingTab({ businessId }: { businessId: number }) {
 								{history.map((event) => (
 									<tr key={event.id}>
 										<td>{formatDateTime(event.created_at)}</td>
-										<td>{event.plan_name}</td>
+										<td>{EVENT_LABEL[event.event] ?? event.event}</td>
 										<td>{event.from_status && event.from_status !== event.to_status ? `${event.from_status} → ${event.to_status}` : event.to_status}</td>
 										<td>{event.admin_email || "automatic"}</td>
 										<td>
@@ -200,7 +212,9 @@ export function BillingTab({ businessId }: { businessId: number }) {
 				)}
 			</div>
 
-			{dialog?.kind === "assign" && <AssignPlanDialog businessId={businessId} current={plan?.id} onClose={() => setDialog(null)} onSaved={(o) => saved(o, "Subscription saved")} />}
+			{dialog?.kind === "assign" && (
+				<SubscriptionDialog businessId={businessId} currency={currency} current={subscription} onClose={() => setDialog(null)} onSaved={(o) => saved(o, "Subscription saved")} />
+			)}
 			{dialog?.kind === "status" && subscription && (
 				<StatusDialog businessId={businessId} current={subscription.status} onClose={() => setDialog(null)} onSaved={(o) => saved(o, "Status changed")} />
 			)}
@@ -257,18 +271,40 @@ function Actions({ busy, label, onClose, onSave, danger }: { busy: boolean; labe
 	)
 }
 
-function AssignPlanDialog({ businessId, current, onClose, onSaved }: { businessId: number; current?: number; onClose: () => void; onSaved: (o: BillingOverview) => void }) {
-	const plans = useQuery({ queryKey: ["plans"], queryFn: platformApi.plans })
-	const offered = (plans.data ?? []).filter((p) => p.is_active)
-	const [planId, setPlanId] = useState<string>(current ? String(current) : "")
+/** Starts the subscription, or changes what the business pays: price, currency, cycle and grace period. */
+function SubscriptionDialog({
+	businessId,
+	currency,
+	current,
+	onClose,
+	onSaved,
+}: {
+	businessId: number
+	currency: string
+	current: Subscription | null
+	onClose: () => void
+	onSaved: (o: BillingOverview) => void
+}) {
+	const { currencies } = useSession()
+	const [price, setPrice] = useState(current ? current.price.toFixed(2) : "")
+	const [code, setCode] = useState(current?.currency ?? currency)
+	const [cycle, setCycle] = useState<BillingCycle>(current?.cycle ?? "monthly")
+	const [grace, setGrace] = useState(String(current?.grace_days ?? 7))
+	const [status, setStatus] = useState<"trial" | "active">("active")
+	const [periodEnd, setPeriodEnd] = useState("")
 	const [reason, setReason] = useState("")
 	const [touched, setTouched] = useState(false)
 	const { busy, error, run } = useSubmit(onSaved)
-	const chosen = planId || String(offered[0]?.id ?? "")
-	const invalid = reason.trim().length < 5 || !chosen
+	const currencyOptions = (currencies.length ? currencies : [{ code, name: code }]).map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))
+	const problems = {
+		price: !MONEY.test(price.trim()) ? "Enter a price, for example 199 or 199.50" : undefined,
+		grace: !/^\d{1,2}$/.test(grace.trim()) || Number(grace) > 90 ? "0 to 90 days" : undefined,
+		reason: reason.trim().length < 5 ? "Please give a reason (at least 5 characters)" : undefined,
+	}
+	const invalid = Object.values(problems).some(Boolean)
 	return (
 		<Modal
-			title={current ? "Change plan" : "Assign a plan"}
+			title={current ? "Change price" : "Set up subscription"}
 			onClose={busy ? () => {} : onClose}
 			foot={
 				<Actions
@@ -277,31 +313,54 @@ function AssignPlanDialog({ businessId, current, onClose, onSaved }: { businessI
 					onClose={onClose}
 					onSave={() => {
 						setTouched(true)
-						if (!invalid) run(() => platformApi.assignPlan(businessId, { plan_id: Number(chosen), reason: reason.trim() }))
+						if (!invalid)
+							run(() =>
+								platformApi.saveSubscription(businessId, {
+									price: price.trim(),
+									currency: code,
+									cycle,
+									grace_days: Number(grace),
+									reason: reason.trim(),
+									...(current ? {} : { status }),
+									...(periodEnd ? { period_end: periodEnd } : {}),
+								}),
+							)
 					}}
 				/>
 			}
 		>
-			{plans.isPending ? (
-				<Loading label="Loading plans" />
-			) : offered.length === 0 ? (
-				<EmptyState title="No active plans">Create a plan, or restore an archived one, on Plans & Tiers first.</EmptyState>
-			) : (
-				<>
+			<div className="sa-grid-2">
+				<TextField label="Price" required inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} error={touched ? problems.price : undefined} />
+				<KitSelectField label="Currency" value={code} onChange={setCode} options={currencyOptions} />
+				<KitSelectField
+					label="Billing cycle"
+					value={cycle}
+					onChange={(v) => setCycle(v as BillingCycle)}
+					options={[
+						{ value: "monthly", label: "Monthly" },
+						{ value: "yearly", label: "Yearly" },
+					]}
+				/>
+				<TextField label="Grace period (days)" required inputMode="numeric" value={grace} onChange={(e) => setGrace(e.target.value)} error={touched ? problems.grace : undefined} />
+				{!current && (
 					<KitSelectField
-						label="Plan"
-						value={chosen}
-						onChange={(v) => setPlanId(v)}
-						options={offered.map((p) => ({ value: String(p.id), label: `${p.name} · ${p.currency} ${p.price.toFixed(2)} / ${cycleLabel(p.cycle)}` }))}
+						label="Starts as"
+						value={status}
+						onChange={(v) => setStatus(v as "trial" | "active")}
+						options={[
+							{ value: "active", label: "Active" },
+							{ value: "trial", label: "Trial" },
+						]}
 					/>
-					<p className="sa-hint">
-						{current
-							? "The new plan's price applies from now on; the status and period stay the same. Its modules and user limit apply at once."
-							: "A plan with a trial starts as a trial; otherwise it starts active for one billing period."}
-					</p>
-					<ReasonBox value={reason} onChange={setReason} error={touched && reason.trim().length < 5 ? "Please give a reason (at least 5 characters)" : undefined} />
-				</>
-			)}
+				)}
+				<TextField label={current ? "New end of the period (optional)" : "End of the first period (optional)"} type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
+			</div>
+			<p className="sa-hint">
+				{current
+					? "The new price applies from now on; the status and start stay the same."
+					: "Starts today; without an end date the first period is one billing cycle."}
+			</p>
+			<ReasonBox value={reason} onChange={setReason} error={touched ? problems.reason : undefined} />
 			{error && <Alert kind="error">{error}</Alert>}
 		</Modal>
 	)

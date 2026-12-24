@@ -1,5 +1,6 @@
 import { http } from "./client"
 import type {
+	Brand,
 	AuditRow,
 	Business,
 	BusinessDetail,
@@ -22,9 +23,8 @@ import type {
 	BusinessDeletion,
 	DeletionInput,
 	Features,
-	Plan,
-	PlanInput,
 	BillingOverview,
+	SubscriptionInput,
 	SubscriptionStatus,
 	BillingPayment,
 	DevtoolsPin,
@@ -59,6 +59,7 @@ export const platformApi = {
 	business: (id: number) => get<BusinessDetail>(`/businesses/${id}`),
 	createBusiness: (input: ProvisionInput) => send<ProvisionResult>("post", "/businesses", input),
 	updateBusiness: (id: number, input: Partial<Business>) => send<Business>("patch", `/businesses/${id}/update`, input),
+	saveBrand: (id: number, brand: Brand) => send<Business>("put", `/businesses/${id}/brand`, brand),
 	lifecycle: (id: number, action: "suspend" | "reactivate" | "archive" | "restore", reason: string) =>
 		send<Business>("post", `/businesses/${id}/${action}`, { reason }),
 	demoSettings: () => get<DemoSettings>("/demo-settings"),
@@ -113,13 +114,8 @@ export const platformApi = {
 	requestDeletion: (id: number, input: DeletionInput) => send<BusinessDeletion>("post", `/businesses/${id}/deletion`, input),
 	cancelDeletion: (id: number, reason: string) => send<BusinessDeletion>("post", `/businesses/${id}/deletion/cancel`, { reason }),
 	confirmDeletion: (id: number, input: DeletionInput) => send<BusinessDeletion>("post", `/businesses/${id}/deletion/confirm`, input),
-	plans: () => get<Plan[]>("/plans"),
-	createPlan: (input: PlanInput) => send<Plan>("post", "/plans", input),
-	updatePlan: (id: number, input: PlanInput) => send<Plan>("patch", `/plans/${id}`, input),
-	deletePlan: (id: number, reason: string) => send<{ id: number }>("delete", `/plans/${id}`, { reason }),
 	billing: (id: number) => get<BillingOverview>(`/businesses/${id}/billing`),
-	assignPlan: (id: number, input: { plan_id: number; status?: "trial" | "active"; starts_on?: string; period_end?: string; notes?: string; reason: string }) =>
-		send<BillingOverview>("put", `/businesses/${id}/subscription`, input),
+	saveSubscription: (id: number, input: SubscriptionInput) => send<BillingOverview>("put", `/businesses/${id}/subscription`, input),
 	setSubscriptionStatus: (id: number, input: { status: SubscriptionStatus; reason: string; period_end?: string }) =>
 		send<BillingOverview>("post", `/businesses/${id}/subscription/status`, input),
 	createCharge: (id: number, input: { description: string; amount: string; due_on: string }) =>

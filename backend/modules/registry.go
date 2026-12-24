@@ -34,7 +34,7 @@ var registry = []Module{
 		Permissions: []string{"invoice.view", "invoice.create", "invoice.edit", "invoice.manage", "invoice.delete", "payment.create", "payment.delete"}},
 	{Key: Expenses, Name: "Expenses", Description: "Money paid out, receipts, categories and the financial overview.", DefaultEnabled: true,
 		Permissions: []string{"expense.create", "expense.view_all", "expense.view_own", "expense.edit", "expense.delete", "expense_category.manage", "dashboard.finance"}},
-	{Key: Staff, Name: "Staff accounts", Description: "Lets the Business Admin add and manage staff in the app.", DefaultEnabled: true,
+	{Key: Staff, Name: "Staff accounts", Description: "Lets staff add and manage other staff in the app.", DefaultEnabled: true,
 		Permissions: []string{"staff.manage"}},
 }
 

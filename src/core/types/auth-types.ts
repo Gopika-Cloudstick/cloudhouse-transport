@@ -14,6 +14,25 @@ export interface SessionBusiness {
 	tax_label: string
 	tax_id_label: string
 	logo_updated_at: string | null
+	/** The business's look, set by CloudHouse in the Super Admin console: the app's accent and top bar, and the invoice
+	 * letterhead. Sessions saved before it existed do not have it; an empty colour keeps the app's own colours. */
+	brand?: BusinessBrand
+}
+
+/** A business's brand (backend models.Brand). `resolved` holds the colours the console's preview showed. */
+export interface BusinessBrand {
+	color: string
+	secondary_color: string
+	nav_text_color: string
+	on_brand_text_color: string
+	logo_display: string
+	logo_avatar: boolean
+	font_family: string
+	font_scale: string
+	header_layout: string
+	short_name: string
+	tagline: string
+	resolved: { brand: string; nav: string; nav2: string; nav_fg: string; on_brand: string; nav_ink: string }
 }
 
 export interface AuthUser {
@@ -80,7 +99,6 @@ export interface PasswordPayload {
 /** The business's CloudHouse subscription (optional billing pack). Suspended or cancelled cannot sign in at all. */
 export interface SubscriptionInfo {
 	status: "trial" | "active" | "past_due" | "suspended" | "cancelled"
-	plan_name: string
 	period_end: string | null
 	grace_ends: string | null
 }

@@ -41,7 +41,7 @@ in a `<meta>` tag) as HTTP headers on the web server, together with `Strict-Tran
 Exports of business data are downloaded through the API with the console's sign-in; the console never receives a
 link that works without it. The backend's `EXPORT_DIR` must be private storage outside any web root.
 
-The billing screens (Plans, the Billing tab) appear only when the backend runs with `SAAS_BILLING_ENABLED=true`.
+The billing screens (the Billing window: subscription, charges and payments) appear only when the backend runs with `SAAS_BILLING_ENABLED=true`.
 
 ## Checks
 

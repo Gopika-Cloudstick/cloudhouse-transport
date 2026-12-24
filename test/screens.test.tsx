@@ -128,7 +128,6 @@ describe("subscription reminder", () => {
 	it("shows while the subscription is past due, and not otherwise", async () => {
 		const subscription = {
 			status: "past_due" as const,
-			plan_name: "Basic",
 			period_end: "2026-12-20",
 			grace_ends: "2026-12-27",
 		}
@@ -155,7 +154,6 @@ describe("subscription reminder", () => {
 	it("is not shown for an active subscription", async () => {
 		const subscription = {
 			status: "active" as const,
-			plan_name: "Basic",
 			period_end: "2027-01-20",
 			grace_ends: "2027-01-27",
 		}

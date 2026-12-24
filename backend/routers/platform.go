@@ -56,12 +56,8 @@ func PlatformRoutes(e *echo.Echo) {
 
 	// optional billing pack: 404 unless SAAS_BILLING_ENABLED=true
 	billing := g.Group("", controllers.RequireBilling)
-	billing.GET("/plans", controllers.ListPlans)
-	billing.POST("/plans", controllers.CreatePlan)
-	billing.PATCH("/plans/:pid", controllers.UpdatePlan)
-	billing.DELETE("/plans/:pid", controllers.DeletePlan)
 	billing.GET("/businesses/:id/billing", controllers.GetBusinessBilling)
-	billing.PUT("/businesses/:id/subscription", controllers.AssignSubscription)
+	billing.PUT("/businesses/:id/subscription", controllers.SaveSubscription)
 	billing.POST("/businesses/:id/subscription/status", controllers.SetSubscriptionStatus)
 	billing.POST("/businesses/:id/charges", controllers.CreateCharge)
 	billing.POST("/businesses/:id/charges/:cid/cancel", controllers.CancelCharge)
@@ -80,4 +76,5 @@ func PlatformRoutes(e *echo.Echo) {
 	g.GET("/businesses/:id/logo", controllers.GetPlatformBusinessLogo)
 	g.PUT("/businesses/:id/logo", controllers.UploadBusinessLogo, BodyLimit(controllers.MaxLogoRequestBytes))
 	g.DELETE("/businesses/:id/logo", controllers.RemoveBusinessLogo)
+	g.PUT("/businesses/:id/brand", controllers.SetBusinessBrand)
 }

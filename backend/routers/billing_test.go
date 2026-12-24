@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,18 +21,9 @@ func billingOn(t *testing.T) {
 	t.Cleanup(func() { auth.BillingEnabled = false })
 }
 
-func createPlan(t *testing.T, token string, body map[string]interface{}) uint {
-	t.Helper()
-	res := call(t, "POST", platform+"/plans", token, body)
-	if res.Status != 200 {
-		t.Fatalf("create plan: %d %v", res.Status, res.Body)
-	}
-	return uint(data(res)["id"].(float64))
-}
-
-func planBody(name string, modules []string, maxStaff interface{}) map[string]interface{} {
-	return map[string]interface{}{"name": name, "price": "199.00", "currency": "AED", "cycle": "monthly", "trial_days": 14, "grace_days": 7,
-		"max_staff": maxStaff, "modules": modules}
+// subscriptionBody is what a business pays: AED 199.00 a month with 7 days' grace, and the reason for the change.
+func subscriptionBody(reason string) map[string]interface{} {
+	return map[string]interface{}{"price": "199.00", "currency": "AED", "cycle": "monthly", "grace_days": 7, "reason": reason}
 }
 
 func sessionOf(t *testing.T, tn tenant) map[string]interface{} {
@@ -56,18 +46,12 @@ func TestBillingOffChangesNothing(t *testing.T) {
 	auth.BillingEnabled = false
 	token := platformLogin(t)
 	tn := newTenant(t, "BOFF", "AED")
-	// even with a suspended subscription on a plan without expenses and with one user, nothing is limited
-	stamp := time.Now().UnixNano()
-	var planID uint
-	config.DB.Raw(`INSERT INTO plans (name, price, currency, cycle, max_staff, modules, created_at, updated_at)
-		VALUES (?, 10, 'AED', 'monthly', 1, '["dashboard"]', now(), now()) RETURNING id`, fmt.Sprintf("Off plan %d", stamp)).Scan(&planID)
-	config.DB.Exec(`INSERT INTO business_subscriptions (business_id, plan_id, status, price, currency, cycle, starts_on, period_end, created_at, updated_at)
-		VALUES (?, ?, 'suspended', 10, 'AED', 'monthly', '2026-01-01', '2026-02-01', now(), now())`, tn.ID, planID)
+	// even with a suspended subscription, nothing is limited
+	config.DB.Exec(`INSERT INTO business_subscriptions (business_id, status, price, currency, cycle, starts_on, period_end, created_at, updated_at)
+		VALUES (?, 'suspended', 10, 'AED', 'monthly', '2026-01-01', '2026-02-01', now(), now())`, tn.ID)
 
-	for _, path := range []string{"/plans", "/businesses/" + strconv.Itoa(int(tn.ID)) + "/billing"} {
-		if res := call(t, "GET", platform+path, token, nil); res.Status != 404 {
-			t.Errorf("billing API %s while off: %d", path, res.Status)
-		}
+	if res := call(t, "GET", platform+"/businesses/"+strconv.Itoa(int(tn.ID))+"/billing", token, nil); res.Status != 404 {
+		t.Errorf("billing API while off: %d", res.Status)
 	}
 	if res := call(t, "GET", platform+"/session", token, nil); data(res)["features"].(map[string]interface{})["billing"] != false {
 		t.Errorf("console told billing is on: %v", data(res)["features"])
@@ -80,14 +64,14 @@ func TestBillingOffChangesNothing(t *testing.T) {
 		t.Error("the app was sent a subscription while billing is off")
 	}
 	if !contains(strings_(session["modules"]), "expenses") {
-		t.Error("a plan limited the modules while billing is off")
+		t.Error("billing limited the modules while billing is off")
 	}
 	if res := call(t, "GET", tn.Base+"/expense", tn.Token, nil); res.Status != 200 {
 		t.Errorf("expenses with billing off: %d", res.Status)
 	}
 	staff := call(t, "POST", tn.Base+"/staff", tn.Token, map[string]interface{}{"name": "Extra", "email": unique("boff"), "phone": "0501234567"})
 	if staff.Status != 200 {
-		t.Errorf("a plan's user limit applied while billing is off: %d %v", staff.Status, staff.Body)
+		t.Errorf("billing limited the users while billing is off: %d %v", staff.Status, staff.Body)
 	}
 	// and the background task leaves subscriptions alone
 	config.DB.Exec("UPDATE business_subscriptions SET status = 'active', period_end = '2026-01-15' WHERE business_id = ?", tn.ID)
@@ -99,32 +83,9 @@ func TestBillingOffChangesNothing(t *testing.T) {
 	}
 }
 
-func TestBillingPlansAndSubscriptions(t *testing.T) {
+func TestBillingSubscriptions(t *testing.T) {
 	billingOn(t)
 	token := platformLogin(t)
-	stamp := time.Now().UnixNano()
-
-	// plans: checked on the server
-	for name, body := range map[string]map[string]interface{}{
-		"bad price":      {"name": "X plan", "price": "1.234", "currency": "AED", "cycle": "monthly", "modules": []string{}},
-		"negative":       {"name": "X plan", "price": "-1", "currency": "AED", "cycle": "monthly", "modules": []string{}},
-		"currency":       {"name": "X plan", "price": "10", "currency": "XYZ", "cycle": "monthly", "modules": []string{}},
-		"cycle":          {"name": "X plan", "price": "10", "currency": "AED", "cycle": "weekly", "modules": []string{}},
-		"user limit":     {"name": "X plan", "price": "10", "currency": "AED", "cycle": "monthly", "max_staff": 0, "modules": []string{}},
-		"dependency":     {"name": "X plan", "price": "10", "currency": "AED", "cycle": "monthly", "modules": []string{"invoices"}},
-		"unknown":        {"name": "X plan", "price": "10", "currency": "AED", "cycle": "monthly", "modules": []string{"teleport"}},
-		"name too short": {"name": "X", "price": "10", "currency": "AED", "cycle": "monthly", "modules": []string{}},
-	} {
-		if res := call(t, "POST", platform+"/plans", token, body); res.Status != 400 {
-			t.Errorf("plan with %s: %d %v", name, res.Status, res.Body)
-		}
-	}
-	basicName := fmt.Sprintf("Basic %d", stamp)
-	basic := createPlan(t, token, planBody(basicName, []string{"customers", "invoices", "staff"}, 2))
-	if res := call(t, "POST", platform+"/plans", token, planBody(strings.ToUpper(basicName), nil, nil)); res.Status != 409 {
-		t.Errorf("duplicate plan name: %d", res.Status)
-	}
-	full := createPlan(t, token, planBody(fmt.Sprintf("Full %d", stamp), []string{"customers", "invoices", "expenses", "staff"}, nil))
 	if res := call(t, "GET", platform+"/session", token, nil); data(res)["features"].(map[string]interface{})["billing"] != true {
 		t.Fatal("console not told that billing is on")
 	}
@@ -132,65 +93,65 @@ func TestBillingPlansAndSubscriptions(t *testing.T) {
 	a := newTenant(t, "BILA", "AED")
 	b := newTenant(t, "BILB", "AED")
 	aPath := businessPath(a.ID)
-	if res := call(t, "PUT", aPath+"/subscription", token, map[string]interface{}{"plan_id": basic}); res.Status != 400 {
-		t.Fatalf("assign without a reason: %d", res.Status)
-	}
-	if res := call(t, "PUT", aPath+"/subscription", a.Token, map[string]interface{}{"plan_id": basic, "reason": "Signed up"}); res.Status != 401 {
-		t.Fatalf("a business assigned its own plan: %d", res.Status)
-	}
-	res := call(t, "PUT", aPath+"/subscription", token, map[string]interface{}{"plan_id": basic, "reason": "Signed up for Basic"})
-	if res.Status != 200 {
-		t.Fatalf("assign: %d %v", res.Status, res.Body)
-	}
-	subscription := data(res)["subscription"].(map[string]interface{})
-	wantEnd := time.Now().UTC().AddDate(0, 0, 14).Format("2006-01-02")
-	if subscription["status"] != "trial" || !strings.HasPrefix(subscription["period_end"].(string), wantEnd) || fmt.Sprint(subscription["price"]) != "199" {
-		t.Fatalf("new subscription: %v", subscription)
-	}
 
-	// the plan limits modules on the server, without touching the business's own choice or its data
-	expensesBefore := countRows(t, "expenses", a.ID)
-	if res := call(t, "GET", a.Base+"/expense", a.Token, nil); res.Status != 403 {
-		t.Errorf("expenses outside the plan: %d", res.Status)
-	}
-	session := sessionOf(t, a)
-	if contains(strings_(session["modules"]), "expenses") || !contains(strings_(session["modules"]), "invoices") {
-		t.Errorf("session modules on Basic: %v", session["modules"])
-	}
-	info := session["subscription"].(map[string]interface{})
-	if info["status"] != "trial" || info["plan_name"] != basicName {
-		t.Errorf("session subscription: %v", info)
-	}
-	modulesRes := call(t, "GET", aPath+"/modules", token, nil)
-	for _, row := range modulesRes.Body["data"].([]interface{}) {
-		if m := row.(map[string]interface{}); m["key"] == "expenses" && m["enabled"] != true {
-			t.Error("the plan changed the business's own module choice")
+	// the subscription's terms are checked on the server
+	for name, change := range map[string]map[string]interface{}{
+		"bad price": {"price": "1.234"},
+		"negative":  {"price": "-1"},
+		"currency":  {"currency": "XYZ"},
+		"cycle":     {"cycle": "weekly"},
+		"grace":     {"grace_days": 91},
+		"status":    {"status": "past_due"},
+		"no reason": {"reason": ""},
+	} {
+		body := subscriptionBody("Signed up by phone")
+		for key, value := range change {
+			body[key] = value
+		}
+		if res := call(t, "PUT", aPath+"/subscription", token, body); res.Status != 400 {
+			t.Errorf("subscription with %s: %d %v", name, res.Status, res.Body)
 		}
 	}
-	if countRows(t, "expenses", a.ID) != expensesBefore {
-		t.Error("the plan removed data")
+	if res := call(t, "PUT", aPath+"/subscription", a.Token, subscriptionBody("Signed up")); res.Status != 401 {
+		t.Fatalf("a business set up its own subscription: %d", res.Status)
 	}
-	if res := call(t, "GET", b.Base+"/expense", b.Token, nil); res.Status != 200 {
-		t.Errorf("another business without a plan was limited: %d", res.Status)
+	// the removed plan catalogue does not exist
+	if res := call(t, "GET", platform+"/plans", token, nil); res.Status != 404 {
+		t.Errorf("plans API: %d", res.Status)
+	}
+	// started without a plan: the business pays what is entered, for one billing period from today
+	start := subscriptionBody("Signed up by phone")
+	start["status"] = "trial"
+	res := call(t, "PUT", aPath+"/subscription", token, start)
+	if res.Status != 200 {
+		t.Fatalf("start subscription: %d %v", res.Status, res.Body)
+	}
+	subscription := data(res)["subscription"].(map[string]interface{})
+	wantEnd := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	if subscription["status"] != "trial" || !strings.HasPrefix(subscription["period_end"].(string), wantEnd) || fmt.Sprint(subscription["price"]) != "199" ||
+		subscription["currency"] != "AED" || subscription["cycle"] != "monthly" {
+		t.Fatalf("new subscription: %v", subscription)
+	}
+	if _, found := subscription["plan_id"]; found {
+		t.Errorf("the subscription still names a plan: %v", subscription)
 	}
 
-	// the user limit (admin + staff = 2): no third active user, from the app or the console
-	if res := call(t, "POST", a.Base+"/staff", a.Token, map[string]interface{}{"name": "Third", "email": unique("third"), "phone": "0501234567"}); res.Status != 409 ||
-		!strings.Contains(fmt.Sprint(res.Body["error"]), "allows up to 2 active users") {
-		t.Errorf("third user from the app: %d %v", res.Status, res.Body)
+	// a subscription never limits the business's modules or users
+	session := sessionOf(t, a)
+	if !contains(strings_(session["modules"]), "expenses") {
+		t.Errorf("session modules with a subscription: %v", session["modules"])
 	}
-	if res := call(t, "POST", aPath+"/users", token, map[string]interface{}{"name": "Third", "email": unique("third"), "phone": "0501234567", "role": "mechanic"}); res.Status != 409 {
-		t.Errorf("third user from the console: %d %v", res.Status, res.Body)
+	info := session["subscription"].(map[string]interface{})
+	if _, found := info["plan_name"]; found || info["status"] != "trial" {
+		t.Errorf("session subscription: %v", info)
 	}
-	staffID, _ := strconv.Atoi(a.Staff)
-	if res := call(t, "PATCH", fmt.Sprintf("%s/users/%d/status", aPath, staffID), token, map[string]interface{}{"is_active": false, "reason": "Left the company"}); res.Status != 200 {
-		t.Fatalf("deactivate: %d %v", res.Status, res.Body)
+	if res := call(t, "GET", a.Base+"/expense", a.Token, nil); res.Status != 200 {
+		t.Errorf("expenses with a subscription: %d", res.Status)
 	}
-	if res := call(t, "POST", a.Base+"/staff", a.Token, map[string]interface{}{"name": "Replacement", "email": unique("repl"), "phone": "0501234567"}); res.Status != 200 {
-		t.Fatalf("replacement within the limit: %d %v", res.Status, res.Body)
-	}
-	if res := call(t, "PATCH", fmt.Sprintf("%s/users/%d/status", aPath, staffID), token, map[string]interface{}{"is_active": true, "reason": "Came back"}); res.Status != 409 {
-		t.Errorf("reactivating over the limit: %d", res.Status)
+	for i := 0; i < 2; i++ {
+		if res := call(t, "POST", a.Base+"/staff", a.Token, map[string]interface{}{"name": "More", "email": unique("more"), "phone": "0501234567"}); res.Status != 200 {
+			t.Errorf("user %d with a subscription: %d %v", i+3, res.Status, res.Body)
+		}
 	}
 
 	// statuses: past due still works (with the status in the session), suspended and cancelled block
@@ -233,16 +194,20 @@ func TestBillingPlansAndSubscriptions(t *testing.T) {
 	if businessStatus != "active" {
 		t.Errorf("billing changed the business status: %s", businessStatus)
 	}
-	// renewed: works again, and on the full plan every module is back
+	// renewed: works again
 	if res := call(t, "POST", aPath+"/subscription/status", token, map[string]string{"status": "active", "reason": "Paid by transfer", "period_end": time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")}); res.Status != 200 {
 		t.Fatalf("renew: %d %v", res.Status, res.Body)
 	}
 	_, a.Token = appLogin(t, adminEmailOf(t, a.AdminID), "adminPass123")
-	if res := call(t, "PUT", aPath+"/subscription", token, map[string]interface{}{"plan_id": full, "reason": "Upgraded to Full"}); res.Status != 200 {
-		t.Fatalf("change plan: %d %v", res.Status, res.Body)
+	// a change of terms keeps the status
+	change := subscriptionBody("New yearly price agreed")
+	change["price"], change["cycle"] = "1999.00", "yearly"
+	res = call(t, "PUT", aPath+"/subscription", token, change)
+	if res.Status != 200 {
+		t.Fatalf("change terms: %d %v", res.Status, res.Body)
 	}
-	if res := call(t, "GET", a.Base+"/expense", a.Token, nil); res.Status != 200 {
-		t.Errorf("expenses after upgrading: %d", res.Status)
+	if changed := data(res)["subscription"].(map[string]interface{}); fmt.Sprint(changed["price"]) != "1999" || changed["cycle"] != "yearly" || changed["status"] != "active" {
+		t.Errorf("after changing terms: %v", changed)
 	}
 
 	// automatic: the period ends → past due; past the grace period → suspended
@@ -285,7 +250,7 @@ func TestBillingPlansAndSubscriptions(t *testing.T) {
 	for _, row := range overview["history"].([]interface{}) {
 		events = append(events, row.(map[string]interface{})["event"].(string))
 	}
-	for _, want := range []string{"assigned", "plan_changed", "status_changed", "automatic"} {
+	for _, want := range []string{"assigned", "changed", "status_changed", "automatic"} {
 		if !contains(events, want) {
 			t.Errorf("history is missing %s: %v", want, events)
 		}
@@ -350,8 +315,8 @@ func TestBillingPlansAndSubscriptions(t *testing.T) {
 
 	// switching the pack off lifts every billing limit at once
 	auth.BillingEnabled = false
-	config.DB.Exec(`INSERT INTO business_subscriptions (business_id, plan_id, status, price, currency, cycle, starts_on, created_at, updated_at)
-		VALUES (?, ?, 'cancelled', 10, 'AED', 'monthly', '2026-01-01', now(), now())`, b.ID, basic)
+	config.DB.Exec(`INSERT INTO business_subscriptions (business_id, status, price, currency, cycle, starts_on, created_at, updated_at)
+		VALUES (?, 'cancelled', 10, 'AED', 'monthly', '2026-01-01', now(), now())`, b.ID)
 	if login, _ := appLogin(t, adminEmailOf(t, b.AdminID), "adminPass123"); login.Status != 200 {
 		t.Errorf("login with billing switched off: %d", login.Status)
 	}
@@ -392,101 +357,41 @@ func deleteBusinessNow(t *testing.T, token string, businessID uint) map[string]i
 	return counts
 }
 
-// TestBillingUserLimitConcurrent adds users at the same moment: the plan's limit holds, because the check and the
-// insert are serialised per business.
-func TestBillingUserLimitConcurrent(t *testing.T) {
+// The businesses list shows each business's subscription (price, currency, cycle) and what it still owes on due
+// charges.
+func TestBillingListRowAndBalance(t *testing.T) {
 	billingOn(t)
 	token := platformLogin(t)
-	// admin + staff are active already, so a limit of 3 leaves one place
-	plan := createPlan(t, token, planBody(fmt.Sprintf("Race %d", time.Now().UnixNano()), []string{"customers", "staff"}, 3))
-	a := newTenant(t, "BILR", "AED")
-	if res := call(t, "PUT", businessPath(a.ID)+"/subscription", token, map[string]interface{}{"plan_id": plan, "reason": "Limit race test"}); res.Status != 200 {
-		t.Fatalf("assign: %d %v", res.Status, res.Body)
-	}
-	const tries = 20
-	statuses := make([]int, tries)
-	var wg sync.WaitGroup
-	for i := 0; i < tries; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			res := call(t, "POST", a.Base+"/staff", a.Token, map[string]interface{}{"name": "Racer", "email": unique(fmt.Sprintf("racer%d", i)), "phone": "0501234567"})
-			statuses[i] = res.Status
-		}(i)
-	}
-	wg.Wait()
-	t.Logf("statuses: %v", statuses)
-	created := 0
-	for _, status := range statuses {
-		switch status {
-		case 200:
-			created++
-		case 409:
-		default:
-			t.Errorf("unexpected status: %v", statuses)
-		}
-	}
-	var active int64
-	config.DB.Table("business_memberships").Where("business_id = ? AND is_active = true", a.ID).Count(&active)
-	if created != 1 || active != 3 {
-		t.Errorf("concurrent adds went over the limit: %d created, %d active (statuses %v)", created, active, statuses)
-	}
-}
-
-// The plans list counts the businesses on each plan; only a plan nobody is on can be deleted, with a reason. The
-// businesses list shows what each business still owes on due charges.
-func TestBillingPlanDeleteAndBalance(t *testing.T) {
-	billingOn(t)
-	token := platformLogin(t)
-	stamp := time.Now().UnixNano()
-	used := createPlan(t, token, planBody(fmt.Sprintf("Used %d", stamp), []string{"customers"}, nil))
-	unused := createPlan(t, token, planBody(fmt.Sprintf("Unused %d", stamp), []string{"customers"}, nil))
 	a := newTenant(t, "BILD", "AED")
 	aPath := businessPath(a.ID)
-	if res := call(t, "PUT", aPath+"/subscription", token, map[string]interface{}{"plan_id": used, "reason": "Signed up for the plan"}); res.Status != 200 {
-		t.Fatalf("assign: %d %v", res.Status, res.Body)
-	}
-
-	businessesOn := func(id uint) (float64, bool) {
-		for _, row := range call(t, "GET", platform+"/plans", token, nil).Body["data"].([]interface{}) {
-			if plan := row.(map[string]interface{}); uint(plan["id"].(float64)) == id {
-				return plan["businesses"].(float64), true
-			}
-		}
-		return 0, false
-	}
-	if n, _ := businessesOn(used); n != 1 {
-		t.Errorf("businesses on the used plan: %v", n)
-	}
-	if n, found := businessesOn(unused); !found || n != 0 {
-		t.Errorf("businesses on the unused plan: %v %v", n, found)
-	}
-	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, used), token, map[string]string{"reason": "Clearing old plans"}); res.Status != 409 {
-		t.Errorf("deleted a plan a business is on: %d", res.Status)
-	}
-	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, unused), token, map[string]string{"reason": ""}); res.Status != 400 {
-		t.Errorf("deleted a plan without a reason: %d", res.Status)
-	}
-	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, unused), token, map[string]string{"reason": "Never sold"}); res.Status != 200 {
-		t.Fatalf("delete unused plan: %d %v", res.Status, res.Body)
-	}
-	if _, found := businessesOn(unused); found {
-		t.Error("the deleted plan is still listed")
-	}
-	if res := call(t, "DELETE", fmt.Sprintf("%s/plans/%d", platform, unused), "", map[string]string{"reason": "Never sold"}); res.Status != 401 {
-		t.Errorf("delete without a console sign-in: %d", res.Status)
-	}
-
-	// balance due: a charge of 150, then 50 received
 	code := data(call(t, "GET", aPath, token, nil))["business"].(map[string]interface{})["code"].(string)
-	balance := func() string {
+	row := func() map[string]interface{} {
 		rows := data(call(t, "GET", platform+"/businesses?status=all&search="+code, token, nil))["rows"].([]interface{})
 		if len(rows) != 1 {
 			t.Fatalf("list rows for %s: %d", code, len(rows))
 		}
-		row := rows[0].(map[string]interface{})
-		return fmt.Sprintf("%v %v", row["balance_currency"], row["balance_due"])
+		return rows[0].(map[string]interface{})
 	}
+	if r := row(); r["subscribed"] != false || r["subscription_period_end"] != nil {
+		t.Errorf("list row before a subscription: %v", r)
+	}
+	if res := call(t, "PUT", aPath+"/subscription", token, subscriptionBody("Signed up by phone")); res.Status != 200 {
+		t.Fatalf("start subscription: %d %v", res.Status, res.Body)
+	}
+	if r := row(); r["subscribed"] != true || r["subscription_price"].(float64) != 199 || r["subscription_currency"] != "AED" || r["subscription_cycle"] != "monthly" {
+		t.Errorf("list row with a subscription: %v", r)
+	}
+	for _, key := range []string{"plan_name", "plan_price", "plan_currency", "plan_cycle", "plan_period_end"} {
+		if _, found := row()[key]; found {
+			t.Errorf("the list row still has %s", key)
+		}
+	}
+	balance := func() string {
+		r := row()
+		return fmt.Sprintf("%v %v", r["balance_currency"], r["balance_due"])
+	}
+
+	// balance due: a charge of 150, then 50 received
 	if got := balance(); got != " 0" {
 		t.Errorf("balance before any charge: %q", got)
 	}
