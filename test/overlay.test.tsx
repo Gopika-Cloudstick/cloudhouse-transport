@@ -96,6 +96,15 @@ describe("overlay host", () => {
 		expect(screen.queryByText("Second body", { includeHiddenElements: true })).toBeNull()
 	})
 
+	it("keeps the app in one native view whether or not a sheet is open, so the page does not blink", async () => {
+		await show()
+		const content = () => screen.getByTestId("app-content", { includeHiddenElements: true })
+		expect(content().props.collapsable).toBe(false)
+		await fireEvent.press(screen.getByText("Open first"))
+		expect(content().props.importantForAccessibility).toBe("no-hide-descendants")
+		expect(content().props.collapsable).toBe(false)
+	})
+
 	it("ignores back while a sheet is locked", async () => {
 		await show(true)
 		await fireEvent.press(screen.getByText("Open first"))

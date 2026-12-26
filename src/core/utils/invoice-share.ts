@@ -1,3 +1,4 @@
+import { INVOICE_ON_DUE } from "@/core/rules/invoice-rules"
 import type { Invoice } from "@/core/types/invoice-types"
 import { customerLabel, formatDate, formatMoney } from "@/core/utils/format"
 import { invoiceBalance } from "@/core/utils/invoice-balance"
@@ -21,7 +22,7 @@ export function shareMessage(invoice: Invoice, companyName: string): string {
 		`Please find the details of your invoice from ${companyName || "us"}:`,
 		`Invoice no: ${invoice.invoice_number}`,
 		`Invoice date: ${formatDate(invoice.issue_date)}`,
-		`Due date: ${formatDate(invoice.due_date)}`,
+		invoice.due_date ? `Due date: ${formatDate(invoice.due_date)}` : INVOICE_ON_DUE,
 		`Total: ${formatMoney(invoice.total, invoice.currency)}`,
 	]
 	if (invoice.paid_amount > 0) lines.push(`Paid so far: ${formatMoney(invoice.paid_amount, invoice.currency)}`)

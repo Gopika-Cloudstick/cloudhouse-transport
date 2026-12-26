@@ -121,7 +121,9 @@ export function OverlayHost({ children, notice, cover }: { children: ReactNode; 
 
 	return (
 		<View style={styles.fill}>
-			<View style={styles.fill} {...hiddenFromReaders(Boolean(topId) || covered)}>
+			{/* collapsable={false}: hiding the app from screen readers would otherwise turn this from a flattened view into a real one,
+			    and moving the whole app into it rebuilds every screen, which blinks each time a sheet opens or closes */}
+			<View testID="app-content" collapsable={false} style={styles.fill} {...hiddenFromReaders(Boolean(topId) || covered)}>
 				{children}
 			</View>
 			{layers}

@@ -1,3 +1,4 @@
+import { INVOICE_ON_DUE } from "@/core/rules/invoice-rules"
 import type { Invoice } from "@/core/types/invoice-types"
 import type { CompanyDetails } from "@/core/types/setting-types"
 import { customerPersonName, formatMoney } from "@/core/utils/format"
@@ -49,10 +50,9 @@ function companyPhone(value: string): string {
 	return numbers.length > 0 ? `<div>Phone: ${numbers.map((number) => `<span class="phone">${e(number)}</span>`).join(", ")}</div>` : ""
 }
 
-/** A due date on the invoice date is printed as "On receipt", as on the template. */
+/** The agreed due date, or "Invoice on due" when there is none. */
 function dueDate(invoice: Invoice): string {
-	const due = formatInvoiceDate(invoice.due_date)
-	return !due || due === formatInvoiceDate(invoice.issue_date) ? "On receipt" : due
+	return formatInvoiceDate(invoice.due_date) || INVOICE_ON_DUE
 }
 
 function header(invoice: Invoice, company: CompanyDetails): string {

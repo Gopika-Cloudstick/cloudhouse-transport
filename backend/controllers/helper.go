@@ -96,7 +96,7 @@ func Today() time.Time {
 }
 
 func MarkOverdue(invoice *models.Invoice) {
-	invoice.IsOverdue = invoice.Status != "paid" && invoice.Status != "cancelled" && invoice.Status != "closed" && invoice.DueDate.Before(Today())
+	invoice.IsOverdue = invoice.Status != "paid" && invoice.Status != "cancelled" && invoice.Status != "closed" && invoice.DueDate != nil && invoice.DueDate.Before(Today())
 }
 
 func FormatInvoiceNumber(prefix string, includeYear bool, padding int, number int64, year int) string {

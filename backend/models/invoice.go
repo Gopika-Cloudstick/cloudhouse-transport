@@ -15,7 +15,8 @@ type Invoice struct {
 	Vehicle       *Vehicle        `json:"vehicle" gorm:"foreignKey:VehicleID"`
 	Currency      string          `json:"currency"`
 	IssueDate     time.Time       `json:"issue_date"`
-	DueDate       time.Time       `json:"due_date"`
+	// DueDate is nil when none was agreed: the invoice then reads "Invoice on due" and never counts as overdue.
+	DueDate       *time.Time      `json:"due_date"`
 	PeriodFrom    *time.Time      `json:"period_from"`
 	PeriodTo      *time.Time      `json:"period_to"`
 	RefNumber     string          `json:"ref_number"`

@@ -35,7 +35,7 @@ export function toPreviewInvoice({ invoice, customer, vehicle, state }: Draft): 
 		vehicle,
 		currency: "AED",
 		issue_date: state.issueDate,
-		due_date: state.dueDate,
+		due_date: state.dueDate || null,
 		period_from: state.periodFrom || null,
 		period_to: state.periodTo || null,
 		ref_number: state.refNumber.trim(),

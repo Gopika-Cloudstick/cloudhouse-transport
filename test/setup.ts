@@ -22,12 +22,16 @@ jest.mock("react-native-reanimated", () => {
 		Extrapolation: { CLAMP: "clamp", EXTEND: "extend", IDENTITY: "identity" },
 		withTiming: (value: unknown) => value,
 		makeMutable: (value: unknown) => ({ value }),
-		Easing: { bezier: () => (t: number) => t },
+		withRepeat: (value: unknown) => value,
+		cancelAnimation: () => undefined,
+		runOnJS: (run: unknown) => run,
+		Easing: { bezier: () => (t: number) => t, out: (ease: unknown) => ease, inOut: (ease: unknown) => ease, cubic: (t: number) => t, linear: (t: number) => t },
 	}
 })
 // plain functions, not jest.fn(): the screen tests reset all mocks, which would leave the keyboard hook returning nothing
 jest.mock("react-native-keyboard-controller", () => ({
 	...require("react-native-keyboard-controller/jest"),
+	KeyboardEvents: { addListener: () => ({ remove: () => undefined }) },
 	useReanimatedKeyboardAnimation: () => ({ height: { value: 0 }, progress: { value: 0 } }),
 }))
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: ({ children }: { children: unknown }) => children, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }))

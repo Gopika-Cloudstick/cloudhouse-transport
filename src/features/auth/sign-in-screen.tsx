@@ -1,8 +1,9 @@
 import { Image } from "expo-image"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { ComponentRef } from "react"
 import { Keyboard, StyleSheet, TextInput, useWindowDimensions, View } from "react-native"
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
+import { KeyboardAwareScrollView, KeyboardEvents } from "react-native-keyboard-controller"
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg"
 
@@ -33,6 +34,10 @@ const SHEET_BOTTOM = 28
 const KEYBOARD_GAP = 16
 /** Room kept under the focused field until the form has been measured. */
 const FALLBACK_ROOM = 110
+/** The page is this much shorter than the window only when Android has shrunk it for the keyboard; the system bars take less. */
+const SHRUNK_BY = 120
+/** Room for the label above a text box. */
+const LABEL_ROOM = 30
 
 type Input = ComponentRef<typeof TextInput>
 
@@ -64,6 +69,8 @@ function Backdrop({ height }: { height: number }) {
  *
  * Keyboard: the scroll view keeps `bottomOffset` free between the focused text box and the keyboard. That is set to the
  * distance from the focused box down to the Sign in button, so the button stays above the keyboard as well.
+ * On some phones the keyboard library is not running and Android shrinks the page for the keyboard instead, which only
+ * brings the text box into view. So once the keyboard is up, the page scrolls to the exact place itself (see `covered`).
  *
  * `again`: the session ended while the app was open. Signing in as the same user returns to the open form.
  */
@@ -95,11 +102,15 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	const column = useRef<ComponentRef<typeof View>>(null)
 	const focused = useRef<"email" | "password">("email")
 	const [inputBottom, setInputBottom] = useState(0)
+	const [inputHeight, setInputHeight] = useState(0)
 	const [buttonBottom, setButtonBottom] = useState(0)
 	const measureFocused = () => {
 		const input = focused.current === "email" ? emailInput.current : passwordInput.current
 		if (!input || !column.current) return
-		input.measureLayout(column.current, (_x, y, _width, height) => setInputBottom(y + height))
+		input.measureLayout(column.current, (_x, y, _width, height) => {
+			setInputBottom(y + height)
+			setInputHeight(height)
+		})
 	}
 	const focus = (which: "email" | "password") => {
 		focused.current = which
@@ -107,6 +118,29 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	}
 	// no more than 30% of the screen: on a small phone the focused field must not be pushed up out of view
 	const keepBelow = inputBottom > 0 && buttonBottom > 0 ? Math.min(Math.max(KEYBOARD_GAP, buttonBottom - inputBottom + KEYBOARD_GAP), window.height * 0.3) : FALLBACK_ROOM
+
+	const scroll = useRef<KeyboardAwareScrollViewRef>(null)
+	const [pageHeight, setPageHeight] = useState(0)
+	/** Where the open keyboard starts on the screen; null while it is closed. */
+	const [keyboardTop, setKeyboardTop] = useState<number | null>(null)
+	useEffect(() => {
+		// the library's events, not React Native's: those come when the keyboard starts to open, and the library scrolls after them
+		const shown = KeyboardEvents.addListener("keyboardDidShow", (event) => setKeyboardTop(Keyboard.metrics()?.screenY ?? window.height - event.height))
+		const hidden = KeyboardEvents.addListener("keyboardDidHide", () => setKeyboardTop(null))
+		return () => {
+			shown.remove()
+			hidden.remove()
+		}
+	}, [window.height])
+	const covered = keyboardTop !== null || (pageHeight > 0 && window.height - pageHeight > SHRUNK_BY)
+	const visibleHeight = keyboardTop === null ? pageHeight : Math.min(pageHeight, keyboardTop)
+	// far enough to show the button, but never so far that the focused box and its label leave the top
+	const formTop = headerHeight + SHEET_TOP
+	const showButton = formTop + (buttonBottom > 0 ? buttonBottom + KEYBOARD_GAP : inputBottom + FALLBACK_ROOM) - visibleHeight
+	const scrollTarget = Math.min(showButton, formTop + inputBottom - inputHeight - LABEL_ROOM - insets.top)
+	useEffect(() => {
+		if (covered && inputBottom > 0) scroll.current?.scrollTo({ y: Math.max(0, scrollTarget), animated: true })
+	}, [covered, inputBottom, scrollTarget])
 
 	const submit = async () => {
 		if (busy) return
@@ -127,6 +161,7 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	return (
 		<View style={styles.page}>
 			<KeyboardAwareScrollView
+				ref={scroll}
 				testID="sign-in-scroll"
 				style={styles.scroll}
 				contentContainerStyle={styles.content}
@@ -139,6 +174,7 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 				onLayout={(event) => {
 					const height = event.nativeEvent.layout.height
 					setViewport((current) => Math.max(current, height))
+					setPageHeight(height)
 				}}
 			>
 				{/* the gradient sits under the header and the sheet's rounded corners, and scrolls with them */}
