@@ -7,7 +7,8 @@ import type { Invoice } from "@/core/types/invoice-types"
 import type { Setting } from "@/core/types/setting-types"
 import { invoiceFileName } from "@/core/utils/invoice-share"
 import { showToast } from "@/core/utils/toast"
-import { useInvoice, useSetting } from "@/hooks/queries"
+import { useBusinessLogo, useInvoice, useSetting } from "@/hooks/queries"
+import { useBrand } from "@/theme/brand"
 import { colors } from "@/theme/theme"
 import { Button, IconButton } from "@/ui/controls"
 import { BackHeader, BottomBar, Loading, QueryGate, Screen, StateMessage } from "@/ui/layout"
@@ -20,11 +21,14 @@ import { createInvoicePdf, documentFonts, printPdf, saveToPhone } from "./invoic
 function DocumentView({ invoice, company }: { invoice: Invoice; company: Setting }) {
 	// without the fonts the phone's own font is used, so the page can still be read
 	const fonts = useQuery({ queryKey: ["document-fonts"], queryFn: documentFonts, staleTime: Infinity, gcTime: 0, retry: false })
-	if (fonts.isPending) return <Loading />
+	// without the logo (none set, or offline) the invoice is printed without it
+	const logo = useBusinessLogo()
+	const brand = useBrand()
+	if (fonts.isPending || logo.isLoading) return <Loading />
 	return (
 		<View style={{ flex: 1, backgroundColor: "#FFFFFF" }}>
 			<WebView
-				source={{ html: buildInvoiceHtml(invoice, company, { fonts: fonts.data, target: "screen" }) }}
+				source={{ html: buildInvoiceHtml(invoice, company, { fonts: fonts.data, target: "screen", logo: logo.data, brand }) }}
 				originWhitelist={["about:blank"]}
 				javaScriptEnabled={false}
 				domStorageEnabled={false}
@@ -43,6 +47,8 @@ function DocumentView({ invoice, company }: { invoice: Invoice; company: Setting
 export function InvoiceDocumentScreen({ invoiceId }: { invoiceId: number }) {
 	const invoice = useInvoice(invoiceId)
 	const setting = useSetting()
+	const logo = useBusinessLogo()
+	const brand = useBrand()
 	const [busy, setBusy] = useState<"" | "print" | "save">("")
 	const [sharing, setSharing] = useState(false)
 
@@ -50,7 +56,7 @@ export function InvoiceDocumentScreen({ invoiceId }: { invoiceId: number }) {
 		if (!invoice.data || !setting.data) return
 		setBusy(kind)
 		try {
-			const file = await createInvoicePdf(invoice.data, setting.data)
+			const file = await createInvoicePdf(invoice.data, setting.data, logo.data, brand)
 			if (kind === "print") await printPdf(file)
 			else if (await saveToPhone(file, "application/pdf")) showToast(`${invoiceFileName(invoice.data.invoice_number)} saved`)
 		} catch {

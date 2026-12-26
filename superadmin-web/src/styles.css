@@ -1,0 +1,772 @@
+/* CloudHouse Transport additions to the shared console kit (kit/styles/superadmin.css), which loads first and gives
+ * the frame, palette, type, tables, chips, buttons, fields and dialogs — the same super admin as the other CloudHouse
+ * consoles. Only what the Transport screens need on top lives here, drawn with the kit's own --sa-* tokens: never
+ * colours of their own, so the console stays one design. */
+
+html,
+body {
+	margin: 0;
+	background: var(--sa-bg, #f7f7fa);
+}
+body {
+	font-family: "SaInter", Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* The page content: the kit resets elements to a plain base, so loose headings and text are sized here. Zero
+   specificity (:where), so the kit's own rules (.sa-panel h3: 15px, 12px below) always win, as in POS. */
+:where(.sa-content) h2 {
+	font-size: 15px;
+	font-weight: 600;
+	margin: 0 0 12px;
+}
+:where(.sa-content) h3 {
+	font-size: 14px;
+	font-weight: 600;
+	margin: 0 0 10px;
+}
+:where(.sa-content) p + p {
+	margin-top: 8px;
+}
+.sa-content a:not(.sa-btn) {
+	color: var(--sa-brand);
+}
+.sa-content a:not(.sa-btn):hover {
+	text-decoration: underline;
+}
+.muted {
+	color: var(--sa-muted);
+}
+.small {
+	font-size: 12.5px;
+}
+
+/* Cards: the kit's panel. */
+.card {
+	background: var(--sa-card);
+	border: 1px solid var(--sa-line);
+	border-radius: var(--sa-radius);
+	box-shadow: var(--sa-shadow);
+	padding: 16px 18px;
+	margin-bottom: 16px;
+	font-size: 13.5px;
+	color: var(--sa-ink);
+}
+.card-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+.card-head h2 {
+	margin: 0;
+}
+.page-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	margin-bottom: 16px;
+	flex-wrap: wrap;
+}
+.page-head h1 {
+	font-size: 18px;
+	font-weight: 600;
+	margin: 0;
+}
+.page-head p {
+	margin: 4px 0 0;
+	color: var(--sa-muted);
+	font-size: 13px;
+}
+.grid {
+	display: grid;
+	gap: 16px;
+}
+.grid-4 {
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.grid-2 {
+	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.stat {
+	background: var(--sa-card);
+	border: 1px solid var(--sa-line);
+	border-radius: var(--sa-radius);
+	box-shadow: var(--sa-shadow);
+	padding: 14px 16px;
+}
+.stat .label {
+	color: var(--sa-muted);
+	font-size: 12.5px;
+}
+.stat .value {
+	font-size: 22px;
+	font-weight: 700;
+	margin-top: 4px;
+}
+.stat .sub {
+	color: var(--sa-muted);
+	font-size: 12px;
+	margin-top: 2px;
+}
+.actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+/* Buttons: the kit's .sa-btn as is; only one showing a small spinner while a request runs lays it out in a row. */
+.sa-btn:has(.sa-btn-spin) {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.sa-btn-spin {
+	width: 12px;
+	height: 12px;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: sa-transport-spin 0.8s linear infinite;
+	display: inline-block;
+}
+@keyframes sa-transport-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* Fields: the kit's .sa-field; row layout. */
+.form-row {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 0 12px;
+}
+.checkbox {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px 0;
+	border-bottom: 1px solid var(--sa-line);
+	font-size: 13.5px;
+}
+.checkbox:last-child {
+	border-bottom: none;
+}
+.checkbox input {
+	margin-top: 3px;
+}
+.checkbox small {
+	color: var(--sa-muted);
+	display: block;
+}
+
+/* Messages above a form or page. */
+.alert {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 10px 14px;
+	border-radius: var(--sa-radius-sm);
+	margin-bottom: 14px;
+	border: 1px solid transparent;
+	font-size: 13px;
+	line-height: 1.45;
+}
+.alert-error {
+	background: var(--sa-red-bg);
+	color: var(--sa-red);
+}
+.alert-success {
+	background: var(--sa-green-bg);
+	color: var(--sa-green);
+}
+.alert-info {
+	background: var(--sa-brand-pale);
+	color: var(--sa-brand-deep);
+}
+.alert-warning {
+	background: var(--sa-amber-bg);
+	color: var(--sa-amber);
+}
+.alert-close {
+	background: none;
+	border: none;
+	font-size: 18px;
+	cursor: pointer;
+	color: inherit;
+	line-height: 1;
+}
+
+/* Tables inside tabs and cards: drawn like the kit's .sa-table. */
+.table-wrap {
+	overflow-x: auto;
+}
+.sa-content table:not(.sa-table) {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+.sa-content table:not(.sa-table) th,
+.sa-content table:not(.sa-table) td {
+	text-align: left;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--sa-line);
+	vertical-align: top;
+}
+.sa-content table:not(.sa-table) th {
+	font-size: 12px;
+	color: var(--sa-muted);
+	font-weight: 600;
+	background: var(--sa-bg);
+}
+.sa-content table:not(.sa-table) tr:last-child td {
+	border-bottom: none;
+}
+tbody tr.clickable {
+	cursor: pointer;
+}
+tbody tr.clickable:hover td {
+	background: var(--sa-bg);
+}
+
+/* Status chips beyond the kit's own (active, suspended, trial, past_due, cancelled). */
+.sa-chip.archived,
+.sa-chip.inactive,
+.sa-chip.ended,
+.sa-chip.expired {
+	background: var(--sa-bg);
+	color: var(--sa-muted);
+}
+.sa-chip.pending,
+.sa-chip.running,
+.sa-chip.scheduled,
+.sa-chip.confirmed {
+	background: var(--sa-amber-bg);
+	color: var(--sa-amber);
+}
+.sa-chip.completed {
+	background: var(--sa-green-bg);
+	color: var(--sa-green);
+}
+.sa-chip.failed,
+.sa-chip.support-active {
+	background: var(--sa-red);
+	color: #fff;
+}
+
+/* Status filter above the businesses table. */
+.sa-filter {
+	margin: 12px 0;
+}
+
+/* Loading, empty and error states. */
+.state {
+	text-align: center;
+	padding: 32px 16px;
+	color: var(--sa-muted);
+	font-size: 13.5px;
+}
+.state-title {
+	font-weight: 600;
+	color: var(--sa-ink);
+	margin: 0 0 6px;
+}
+.state-error {
+	color: var(--sa-red);
+}
+.state-error .sa-btn {
+	margin-top: 10px;
+}
+.loading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 32px;
+	color: var(--sa-muted);
+	font-size: 13.5px;
+}
+.spinner {
+	width: 16px;
+	height: 16px;
+	border: 2px solid var(--sa-line);
+	border-top-color: var(--sa-brand);
+	border-radius: 50%;
+	animation: sa-transport-spin 0.8s linear infinite;
+	display: inline-block;
+}
+
+/* Dialogs: the kit's .sa-modal as is (its type size comes from the kit, as in POS). */
+.modal-message {
+	color: var(--sa-muted);
+	margin-bottom: 14px;
+	font-size: 13px;
+	line-height: 1.5;
+}
+/* A dialog's buttons: pinned at the foot of the scrolling body, like the kit's .sa-modal-foot. */
+.modal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	position: sticky;
+	bottom: -18px;
+	margin: 18px -24px -18px;
+	padding: 14px 24px;
+	border-top: 1px solid var(--sa-line);
+	background: var(--sa-card);
+}
+
+/* A generated password, shown once. */
+.one-time {
+	background: var(--sa-brand-pale);
+	border-radius: var(--sa-radius-sm);
+	padding: 14px 16px;
+	font-size: 13px;
+}
+.one-time dl {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 6px 16px;
+	margin: 12px 0 0;
+}
+.one-time dt {
+	color: var(--sa-muted);
+}
+.one-time dd {
+	margin: 0;
+	display: flex;
+	gap: 10px;
+	align-items: center;
+}
+.one-time code {
+	font-size: 16px;
+	background: var(--sa-card);
+	padding: 4px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--sa-line);
+}
+
+/* The create-business wizard's steps and review. */
+.steps {
+	display: flex;
+	gap: 8px;
+	margin: 0 0 16px;
+	padding: 0;
+	flex-wrap: wrap;
+	list-style: none;
+}
+.step {
+	padding: 5px 12px;
+	border-radius: 999px;
+	background: var(--sa-card);
+	border: 1px solid var(--sa-line);
+	color: var(--sa-muted);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+.step.current {
+	background: var(--sa-brand);
+	color: #fff;
+	border-color: var(--sa-brand);
+}
+.step.done {
+	color: var(--sa-green);
+	background: var(--sa-green-bg);
+	border-color: transparent;
+}
+ol.steps {
+	display: block;
+	padding-left: 20px;
+	list-style: decimal;
+}
+ol.steps li {
+	margin: 4px 0;
+}
+.review dl,
+.kv {
+	display: grid;
+	grid-template-columns: 180px 1fr;
+	gap: 8px 16px;
+	margin: 0;
+	font-size: 13px;
+}
+.review dt,
+.kv dt {
+	color: var(--sa-muted);
+}
+.review dd,
+.kv dd {
+	margin: 0;
+	word-break: break-word;
+}
+.danger-zone {
+	border-color: var(--sa-red);
+}
+.danger-zone h2 {
+	color: var(--sa-red);
+}
+.plain-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.plain-list li {
+	padding: 8px 0;
+	border-bottom: 1px solid var(--sa-line);
+	font-size: 13.5px;
+}
+
+/* Login-as: impossible to miss, never confused with normal administration. */
+.support-banner {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 16px;
+	margin: 0 16px;
+	border-radius: var(--sa-radius-sm);
+	background: repeating-linear-gradient(135deg, var(--sa-red), var(--sa-red) 14px, oklch(0.46 0.19 25) 14px, oklch(0.46 0.19 25) 28px);
+	color: #fff;
+	font-weight: 600;
+	font-size: 13.5px;
+}
+.support-banner .sa-btn {
+	background: #fff;
+	color: var(--sa-red);
+	border-color: #fff;
+}
+.support-code {
+	font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+	font-size: 32px;
+	letter-spacing: 6px;
+	font-weight: 700;
+	text-align: center;
+	padding: 14px;
+	border: 2px dashed var(--sa-red);
+	border-radius: var(--sa-radius);
+	margin: 10px 0;
+	user-select: all;
+}
+
+/* The top bar's user: a link to My account. */
+.sa-topbar-user {
+	cursor: pointer;
+	text-decoration: none;
+	color: inherit;
+}
+
+@media (max-width: 860px) {
+	.review dl,
+	.kv {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* The business page's tab content, under the kit's tab strip. */
+/* Spaced like the kit's own .sa-detail column: 16px between the stat cards, panels and cards of a tab. */
+.sa-detail-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+.sa-detail-panel > .alert,
+.sa-detail-panel > .card,
+.sa-detail-panel > * > .card:last-child {
+	margin-bottom: 0;
+}
+
+/* A message above the sign-in form (for example "your session ended"). */
+.sa-login-notice {
+	margin: 0 0 14px;
+	padding: 10px 12px;
+	border-radius: var(--sa-radius-sm);
+	background: var(--sa-brand-pale);
+	color: var(--sa-brand-deep);
+	font-size: 13px;
+}
+
+/* Filters above a list (the audit log), and the page row under it. */
+.toolbar {
+	display: flex;
+	gap: 12px;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	margin-bottom: 12px;
+}
+.toolbar .sa-field {
+	margin-bottom: 0;
+	min-width: 220px;
+}
+.pager {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	margin-top: 12px;
+	color: var(--sa-muted);
+	font-size: 12.5px;
+}
+
+/* The wizard's step rail is the kit's own, unchanged, as in POS. */
+
+/* A stat row placed straight in the page (Overview) is spaced from what follows, like the kit's summary cards. */
+.sa-content > .sa-detail-stats {
+	margin-bottom: 16px;
+}
+/* A panel's heading row: title left, a small link right. */
+.card-head a {
+	font-size: 12.5px;
+	font-weight: 500;
+}
+/* Hint text anywhere in the content, not only inside a field or panel. */
+.sa-hint {
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--sa-muted);
+}
+
+/* A section heading further down a card (Settings: "Company, tax and bank details"). */
+.card h3:not(:first-child),
+.sa-panel h3:not(:first-child) {
+	margin-top: 18px;
+}
+
+/* A business page's editor shown in a dialog ("Change" on the overview): the dialog is the frame, so the editor's own
+   card border, padding and repeated heading go. */
+.sa-modal-embed > .card,
+.sa-modal-embed > form.card {
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+	margin: 0 0 16px;
+	max-width: none !important;
+	background: transparent;
+}
+.sa-modal-embed > .card > h2:first-child,
+.sa-modal-embed > form.card > h2:first-child {
+	display: none;
+}
+.sa-modal-embed > .card.danger-zone {
+	border: 1px solid var(--sa-red);
+	padding: 16px;
+	border-radius: 12px;
+}
+.sa-modal-embed > .card.danger-zone > h2:first-child {
+	display: block;
+}
+/* The same editors drawn as the kit's panels (sa-panel with an h3 heading): framed by the dialog in the same way. */
+.sa-modal-embed > .sa-panel {
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+	margin: 0 0 16px;
+	max-width: none !important;
+	background: transparent;
+}
+.sa-modal-embed > .sa-panel > h3:first-child {
+	display: none;
+}
+.sa-modal-embed > .sa-panel.danger-zone {
+	border: 1px solid var(--sa-red);
+	padding: 16px;
+	border-radius: 12px;
+}
+.sa-modal-embed > .sa-panel.danger-zone > h3:first-child {
+	display: block;
+}
+.sa-panel.danger-zone {
+	border-color: var(--sa-red);
+}
+.sa-panel.danger-zone h3 {
+	color: var(--sa-red);
+}
+/* Toasts: the outcome of an action, as the POS console shows them (sonner, top centre, rich colours). */
+.sa-toaster {
+	position: fixed;
+	top: 16px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: min(356px, calc(100vw - 32px));
+	pointer-events: none;
+}
+.sa-toast {
+	pointer-events: auto;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 14px 16px;
+	border-radius: 8px;
+	border: 1px solid var(--sa-line);
+	background: var(--sa-card);
+	color: var(--sa-ink);
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+	font-size: 13px;
+	line-height: 1.4;
+	animation: sa-toast-in 0.2s ease-out;
+}
+.sa-toast.success {
+	background: #ecfdf3;
+	border-color: #bffcd9;
+	color: #008a2e;
+}
+.sa-toast.error {
+	background: #fff0f0;
+	border-color: #ffe0e1;
+	color: #e60000;
+}
+.sa-toast-icon {
+	flex-shrink: 0;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 11px;
+	font-weight: 700;
+	color: #fff;
+	background: var(--sa-muted);
+}
+.sa-toast.success .sa-toast-icon {
+	background: #008a2e;
+}
+.sa-toast.error .sa-toast-icon {
+	background: #e60000;
+}
+.sa-toast-text {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sa-toast-close {
+	flex-shrink: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	opacity: 0.6;
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+	padding: 0 2px;
+}
+.sa-toast-close:hover {
+	opacity: 1;
+}
+@keyframes sa-toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(-6px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.sa-toast {
+		animation: none;
+	}
+}
+/* A table straight inside a panel scrolls sideways on a narrow screen instead of pushing the page wider. */
+.sa-panel-table {
+	overflow-x: auto;
+}
+/* Buttons in a row under a panel's text (Cancel deletion · Confirm). */
+.sa-panel-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+/* The review step of the wizard: the kit's review rows. */
+.sa-review {
+	margin: 0;
+}
+
+/* The CloudHouse Transport logo (cloud and truck) is wider than the kit's square mark. */
+.sa-side-brand img.transport-logo {
+	width: 58px;
+	height: 34px;
+}
+.sa-login-head img.transport-logo {
+	width: 96px;
+	height: 46px;
+}
+
+/* Alignment fixes (Transport-only; the kit stays byte-identical to POS). */
+
+
+/* Invoice & tax spans the full width under the two half-width panels: its labels start the value column at the same
+   place as theirs (38% of a half panel's rows; 16px grid gap and 2 x 19px panel padding and border). */
+@media (min-width: 940px) {
+	.sa-kv.sa-kv-full {
+		grid-template-columns: minmax(120px, calc((100% - 54px) * 0.19)) 1fr;
+	}
+}
+
+/* Tablet and phone: the shell becomes one column with a min-height of the screen, and the grid shared the spare
+   height between its two rows, so on a short page the sidebar's nav row stretched to several times its height. The
+   content row takes the spare height instead. */
+@media (max-width: 900px) {
+	.sa-shell {
+		grid-template-rows: auto 1fr;
+	}
+}
+
+/* Phone: the kit's card rows put POS's full-width URL cell on the second line, which pushes subscription, status and renewal
+   onto a line of their own. Transport has no URL column, so without this the name cell shrank to nothing and the
+   business name stacked one letter per line. The empty item breaks the line in the same place; demo actions go last. */
+@media (max-width: 860px) {
+	.sa-table-biz tbody tr::before {
+		content: "";
+		order: 3;
+		flex: 1 1 100%;
+		height: 0;
+		margin-bottom: -6px;
+	}
+	.sa-table-biz tbody tr:has(> .sa-empty)::before {
+		display: none;
+	}
+	.sa-table-biz .sa-actions {
+		order: 6;
+		flex: 1 1 100%;
+	}
+}
+
+/* Phone: the top bar's right side (bell, theme, account email, Sign out) has no way to shrink, so an account email
+   longer than about 19 characters pushed Sign out past the screen edge and the page scrolled sideways. The email gives
+   way instead and ends in an ellipsis; the full address is shown on My account. */
+@media (max-width: 720px) {
+	.sa-topbar-right {
+		min-width: 0;
+		max-width: 100%;
+	}
+	.sa-topbar-user {
+		min-width: 0;
+	}
+	.sa-topbar-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}
+
+/* POS shows no scrollbars (its styles.css `.ch-theme *`): boxes still scroll, the bar never shows, so a scrolling box
+   such as the Branding step's settings pane keeps its full width. Here inside the console's dialogs. */
+.sa-modal-backdrop,
+.sa-modal-backdrop * {
+	scrollbar-width: none;
+}
+.sa-modal-backdrop ::-webkit-scrollbar {
+	display: none;
+	width: 0;
+	height: 0;
+}

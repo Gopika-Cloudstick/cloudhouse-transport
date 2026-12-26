@@ -18,10 +18,23 @@ var (
 	ApiURL string
 )
 
+// InitDB connects, applies pending migrations (unless AUTO_MIGRATE=false) and creates the first staff account.
 func InitDB() {
 	if err := godotenv.Load(".env"); err != nil {
 		fmt.Println("Error loading .env:", err)
 	}
+	Connect()
+	if os.Getenv("AUTO_MIGRATE") == "false" {
+		fmt.Println("AUTO_MIGRATE=false: migrations were not applied (run the backend with -migrate-only to apply them)")
+	} else {
+		RunMigrations()
+	}
+	SeedAdmin()
+	SeedPlatformAdmin()
+}
+
+// Connect opens the database named by the DB_* variables. It does not change anything in it.
+func Connect() {
 	dbHost := os.Getenv("DB_HOST")
 	dbPort := os.Getenv("DB_PORT")
 	dbUser := os.Getenv("DB_USER")
@@ -43,8 +56,6 @@ func InitDB() {
 	fmt.Println("✅ Successfully connected to the database")
 	DB = db
 	decimal.MarshalJSONWithoutQuotes = true
-	RunMigrations()
-	SeedAdmin()
 }
 
 func RunMigrations() {

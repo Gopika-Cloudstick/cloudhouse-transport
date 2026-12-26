@@ -6,6 +6,7 @@ import type { TextInputProps } from "react-native"
 import { formatDate } from "@/core/utils/format"
 import { sanitizePhone } from "@/core/utils/validation"
 import { colors, fonts, radius } from "@/theme/theme"
+import { useAccent } from "@/theme/brand"
 import { CalendarSheet } from "./calendar"
 import { IconButton } from "./controls"
 import { Icon } from "./icon"
@@ -54,10 +55,11 @@ interface TextFieldProps extends Omit<TextInputProps, "style" | "onChange"> {
 }
 
 export function TextField({ label, error, hint, optional, inputRef, right, large, multiline, editable = true, onFocus, onBlur, ...input }: TextFieldProps) {
+	const accent = useAccent()
 	const [focused, setFocused] = useState(false)
 	return (
 		<Field label={label} error={error} hint={hint} optional={optional}>
-			<View style={[styles.box, large && styles.boxLarge, multiline && styles.boxMulti, focused && styles.boxFocused, !!error && styles.boxError, !editable && styles.boxOff]}>
+			<View style={[styles.box, large && styles.boxLarge, multiline && styles.boxMulti, focused && styles.boxFocused, focused && accent.branded && { borderColor: accent.accent, boxShadow: `0 0 0 1px ${accent.accent}` }, !!error && styles.boxError, !editable && styles.boxOff]}>
 				<TextInput
 					ref={inputRef}
 					accessibilityLabel={label}
@@ -267,6 +269,7 @@ interface SelectSheetProps {
 
 export function SelectSheet({ title, value, options, searchable = options.length > 8, empty = "Nothing to choose from", action, onClose, onPick }: SelectSheetProps) {
 	const [search, setSearch] = useState("")
+	const accent = useAccent()
 	const words = search.trim().toLowerCase()
 	const shown = words ? options.filter((option) => `${option.label} ${option.note ?? ""} ${option.keywords ?? ""}`.toLowerCase().includes(words)) : options
 	return (
@@ -289,12 +292,12 @@ export function SelectSheet({ title, value, options, searchable = options.length
 				return (
 					<Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => onPick(item.value)} style={({ pressed }) => [styles.option, pressed && { backgroundColor: colors.inputBg }]}>
 						<View style={{ flex: 1 }}>
-							<Txt v={active ? "strong" : "body"} color={active ? colors.accent : colors.ink} style={{ fontSize: 15 }}>
+							<Txt v={active ? "strong" : "body"} color={active ? accent.accent : colors.ink} style={{ fontSize: 15 }}>
 								{item.label}
 							</Txt>
 							{item.note ? <Txt v="caption">{item.note}</Txt> : null}
 						</View>
-						{active ? <Icon name="check" size={18} color={colors.accent} /> : null}
+						{active ? <Icon name="check" size={18} color={accent.accent} /> : null}
 					</Pressable>
 				)
 			}}

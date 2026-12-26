@@ -6,6 +6,7 @@ import { settingService } from "@/core/services/settingService"
 import { createInvoicePdf } from "@/features/invoices/document/invoice-pdf"
 import { ShareInvoiceSheet } from "@/features/invoices/share-invoice-sheet"
 import { queryClient } from "@/hooks/query-client"
+import { PERMISSIONS } from "@/core/permissions"
 import { signedIn, signedOut } from "@/store/auth-slice"
 import { store } from "@/store/store"
 import { OverlayHost } from "@/ui/overlay"
@@ -30,7 +31,7 @@ const option = (name: RegExp) => screen.getByRole("button", { name })
 beforeEach(() => {
 	jest.resetAllMocks()
 	jest.mocked(settingService.get).mockResolvedValue(company)
-	store.dispatch(signedIn({ id: 1, name: "Admin", email: "admin@example.com", role: "admin" }))
+	store.dispatch(signedIn({ id: 1, name: "Owner", email: "owner@example.com", role: "mechanic", permissions: Object.values(PERMISSIONS) }))
 })
 afterEach(() => {
 	queryClient.clear()

@@ -1,3 +1,4 @@
+import { locale } from "@/core/locale"
 import { useState } from "react"
 import { View } from "react-native"
 
@@ -29,7 +30,7 @@ const COUNTRIES = [
 	{ value: "Other", label: "Other" },
 ] as const
 
-const EMPTY_FORM: CustomerPayload = { name: "", company: "", phone: "", email: "", address: "", country: "UAE", tax_id: "", default_currency: "AED", notes: "", is_active: true }
+const EMPTY_FORM: CustomerPayload = { name: "", company: "", phone: "", email: "", address: "", country: "UAE", tax_id: "", default_currency: "", notes: "", is_active: true }
 
 /** A saved country other than UAE means "Other" was chosen; a literal "Other" carries no real name. */
 function initialCountry(country: string): { choice: CountryChoice; other: string } {
@@ -86,7 +87,7 @@ export function CustomerForm({ customer, onAdded }: Props) {
 		setErrors(found)
 		setVehicleErrors(check.errors)
 		if (Object.keys(found).length > 0 || Object.keys(check.errors).length > 0) return
-		const payload: CustomerPayload = { ...form, country: country.choice === "Other" ? country.other.trim() : "UAE", default_currency: "AED" }
+		const payload: CustomerPayload = { ...form, country: country.choice === "Other" ? country.other.trim() : "UAE", default_currency: locale().currency }
 		let saved: Customer | undefined
 		let clashed = false
 		const ok = await save(async () => {

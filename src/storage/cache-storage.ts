@@ -25,8 +25,13 @@ export async function openCache(): Promise<MMKV> {
 	return cache
 }
 
-export function clearCache(): void {
-	cache?.clearAll()
+/** Removes the saved copy. Opens the store first, so data left by an earlier run (an expired session) goes too. */
+export async function clearCache(): Promise<void> {
+	try {
+		;(await openCache()).clearAll()
+	} catch {
+		// the store cannot be opened: what it holds cannot be read either
+	}
 }
 
 /**

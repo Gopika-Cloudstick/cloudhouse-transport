@@ -2,6 +2,8 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { useFocusEffect } from "expo-router"
 import { useCallback, useEffect, useRef } from "react"
 
+import { locale } from "@/core/locale"
+import { authService } from "@/core/services/authService"
 import { bankService } from "@/core/services/bankService"
 import { customerService } from "@/core/services/customerService"
 import { dashboardService } from "@/core/services/dashboardService"
@@ -14,6 +16,7 @@ import { vehicleService } from "@/core/services/vehicleService"
 import type { Paginated } from "@/core/types/api-types"
 import type { ExpenseFilters } from "@/core/types/expense-types"
 import type { PeriodRange } from "@/core/utils/period"
+import { useAppSelector } from "@/store/store"
 import { useUserId } from "./use-session"
 
 const PAGE_SIZE = 20
@@ -78,6 +81,19 @@ export function useInvoice(invoiceId: number) {
 	return useQuery({ queryKey: ["invoice", userId, invoiceId], queryFn: () => invoiceService.getById(userId, invoiceId), enabled: invoiceId > 0 })
 }
 
+/** The logo printed on invoices, kept until the console changes it (the session carries the date it changed). */
+export function useBusinessLogo() {
+	const userId = useUserId()
+	const changed = useAppSelector((state) => state.auth.user?.business?.logo_updated_at ?? null)
+	return useQuery({
+		queryKey: ["business-logo", userId, changed],
+		queryFn: () => authService.businessLogo(userId),
+		enabled: userId > 0 && changed !== null,
+		staleTime: Infinity,
+		retry: 1,
+	})
+}
+
 export function useSetting() {
 	const userId = useUserId()
 	return useQuery({ queryKey: ["setting", userId], queryFn: () => settingService.get(userId) })
@@ -85,7 +101,8 @@ export function useSetting() {
 
 export function useDashboard(period: PeriodRange) {
 	const userId = useUserId()
-	return useQuery({ queryKey: ["dashboard", userId, period], queryFn: () => dashboardService.get(userId, "AED", period), placeholderData: keepPreviousData })
+	const currency = locale().currency
+	return useQuery({ queryKey: ["dashboard", userId, currency, period], queryFn: () => dashboardService.get(userId, currency, period), placeholderData: keepPreviousData })
 }
 
 export function useExpense(expenseId: number) {

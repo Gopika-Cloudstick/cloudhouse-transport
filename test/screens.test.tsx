@@ -8,15 +8,21 @@ import { emptyLine } from "@/core/rules/invoice-rules"
 import type { Invoice } from "@/core/types/invoice-types"
 import { authService } from "@/core/services/authService"
 import { bankService } from "@/core/services/bankService"
+import { devtoolsService } from "@/core/services/devtoolsService"
 import { invoiceService } from "@/core/services/invoiceService"
 import { paymentService } from "@/core/services/paymentService"
 import { SignInScreen } from "@/features/auth/sign-in-screen"
+import { SupportFrame } from "@/features/auth/support-banner"
+import { DeveloperScreen } from "@/features/settings/developer-screen"
+import { Text } from "react-native"
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context"
 import { InvoiceDetailScreen } from "@/features/invoices/invoice-detail-screen"
 import { InvoiceForm } from "@/features/invoices/invoice-form"
 import { InvoiceRow } from "@/features/invoices/invoice-row"
 import { ItemSheet } from "@/features/invoices/item-sheet"
 import { PaymentSheet } from "@/features/payments/payment-sheet"
 import { queryClient } from "@/hooks/query-client"
+import { PERMISSIONS } from "@/core/permissions"
 import { signedIn, signedOut } from "@/store/auth-slice"
 import { store } from "@/store/store"
 import { ConfirmHost, ToastHost } from "@/ui/hosts"
@@ -25,6 +31,7 @@ import { makeInvoice } from "./fixtures/invoice"
 
 jest.mock("@/core/services/authService")
 jest.mock("@/core/services/bankService")
+jest.mock("@/core/services/devtoolsService")
 jest.mock("@/core/services/invoiceService")
 jest.mock("@/core/services/paymentService")
 jest.mock("@/features/invoices/share-invoice-sheet", () => ({ ShareInvoiceSheet: () => null }))
@@ -46,7 +53,7 @@ const noReply = () => new AxiosError("timeout", "ECONNABORTED")
 beforeEach(() => {
 	jest.resetAllMocks()
 	jest.mocked(bankService.list).mockResolvedValue([])
-	store.dispatch(signedIn({ id: 1, name: "Admin", email: "admin@example.com", role: "admin" }))
+	store.dispatch(signedIn({ id: 1, name: "Owner", email: "owner@example.com", role: "mechanic", permissions: Object.values(PERMISSIONS) }))
 })
 afterEach(() => {
 	queryClient.clear()
@@ -97,6 +104,124 @@ describe("sign in", () => {
 		await fireEvent.changeText(screen.getByLabelText("Password"), "wrong")
 		await press("Sign in")
 		expect(await screen.findByText("Invalid email or password")).toBeOnTheScreen()
+	})
+	it("offers support sign-in with a one-time code, checked before the server is asked", async () => {
+		const refused = new AxiosError("refused")
+		refused.response = {
+			status: 401,
+			data: { error: "This code is not valid or has expired" },
+		} as AxiosError["response"]
+		jest.mocked(authService.supportLogin).mockRejectedValue(refused)
+		await show(<SignInScreen />)
+		await press("Support sign-in")
+		expect(screen.getByText(/For CloudHouse support staff/)).toBeOnTheScreen()
+		await press("Start support session")
+		expect(screen.getByText("Enter the 8-character code from the CloudHouse console")).toBeOnTheScreen()
+		expect(authService.supportLogin).not.toHaveBeenCalled()
+		await fireEvent.changeText(screen.getByLabelText("Support code"), "abcd-2345")
+		await press("Start support session")
+		expect(authService.supportLogin).toHaveBeenCalledWith("abcd2345")
+		expect(await screen.findByText("This code is not valid or has expired")).toBeOnTheScreen()
+		await press("Back to normal sign-in")
+		expect(screen.getByLabelText("Password")).toBeOnTheScreen()
+	})
+})
+
+describe("subscription reminder", () => {
+	it("shows while the subscription is past due, and not otherwise", async () => {
+		const subscription = {
+			status: "past_due" as const,
+			period_end: "2026-12-20",
+			grace_ends: "2026-12-27",
+		}
+		store.dispatch(
+			signedIn({
+				id: 1,
+				name: "Owner",
+				email: "owner@example.com",
+				role: "mechanic",
+				permissions: [],
+				subscription,
+			}),
+		)
+		await show(
+			<SupportFrame>
+				<Text>Inside</Text>
+			</SupportFrame>,
+		)
+		expect(screen.getByTestId("billing-banner")).toBeOnTheScreen()
+		expect(screen.getByText(/payment is overdue/)).toBeOnTheScreen()
+		expect(screen.queryByTestId("support-banner")).toBeNull()
+		expect(screen.getByText("Inside")).toBeOnTheScreen()
+	})
+	it("is not shown for an active subscription", async () => {
+		const subscription = {
+			status: "active" as const,
+			period_end: "2027-01-20",
+			grace_ends: "2027-01-27",
+		}
+		store.dispatch(
+			signedIn({
+				id: 1,
+				name: "Owner",
+				email: "owner@example.com",
+				role: "mechanic",
+				permissions: [],
+				subscription,
+			}),
+		)
+		await show(
+			<SupportFrame>
+				<Text>Inside</Text>
+			</SupportFrame>,
+		)
+		expect(screen.queryByTestId("billing-banner")).toBeNull()
+	})
+})
+
+describe("support banner", () => {
+	it("is not there in a normal session", async () => {
+		await show(
+			<SupportFrame>
+				<Text>Inside</Text>
+			</SupportFrame>,
+		)
+		expect(screen.queryByTestId("support-banner")).toBeNull()
+		expect(screen.getByText("Inside")).toBeOnTheScreen()
+	})
+	it("is shown on every signed-in screen during a support session", async () => {
+		store.dispatch(
+			signedIn({
+				id: 1,
+				name: "Owner",
+				email: "owner@example.com",
+				role: "mechanic",
+				permissions: [],
+				impersonation: {
+					id: 5,
+					admin_name: "Ops Person",
+					admin_email: "ops@cloudhouse.test",
+					mode: "read",
+					expires_at: "2026-12-22T11:00:00Z",
+				},
+			}),
+		)
+		// on a phone with a status bar, the banner takes the top edge and the screen below starts right under it
+		const Inside = () => <Text>Inside · top {useSafeAreaInsets().top}</Text>
+		await show(
+			<SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 0, left: 0 }}>
+				<SupportFrame>
+					<Inside />
+				</SupportFrame>
+			</SafeAreaInsetsContext.Provider>,
+		)
+		expect(screen.getByText("Inside · top 0")).toBeOnTheScreen()
+		expect(screen.getByTestId("support-banner")).toHaveStyle({
+			paddingTop: 32,
+		})
+		expect(screen.getByText(/Support session · read-only/)).toBeOnTheScreen()
+		expect(screen.getByText(/Ops Person \(CloudHouse\) is signed in as Owner/)).toBeOnTheScreen()
+		expect(screen.getByRole("button", { name: "End support session" })).toBeOnTheScreen()
 	})
 })
 
@@ -204,5 +329,28 @@ describe("due date", () => {
 		await show(<><InvoiceRow first byNumber invoice={makeInvoice({ due_date: null })} /><InvoiceRow first={false} byNumber invoice={makeInvoice({ id: 8, due_date: "2026-12-31T00:00:00Z" })} /></>)
 		expect(screen.getByText(/^Invoice on due · Balance/)).toBeOnTheScreen()
 		expect(screen.getByText(/^Due 31 Dec 2026 · Balance/)).toBeOnTheScreen()
+	})
+})
+
+describe("developer tools", () => {
+	it("opens only with the DevTools PIN from the console, then checks the server", async () => {
+		jest.mocked(devtoolsService.verifyPin).mockRejectedValueOnce(new AxiosError("no", "ERR_BAD_REQUEST", undefined, undefined, { status: 403, data: { error: "Incorrect PIN" } } as never))
+		await show(<DeveloperScreen />)
+		const field = screen.getByLabelText("DevTools PIN")
+		await fireEvent.changeText(field, "12a4567")
+		expect(field.props.value).toBe("124567")
+		await press("Unlock")
+		await waitFor(() => expect(screen.getByText("Incorrect PIN")).toBeOnTheScreen())
+		expect(screen.queryByText("Server address")).toBeNull()
+
+		jest.mocked(devtoolsService.verifyPin).mockResolvedValueOnce(true)
+		jest.mocked(authService.session).mockResolvedValueOnce({ id: 1 } as never)
+		await fireEvent.changeText(screen.getByLabelText("DevTools PIN"), "482913")
+		await press("Unlock")
+		await waitFor(() => expect(screen.getByText("Server address")).toBeOnTheScreen())
+		expect(devtoolsService.verifyPin).toHaveBeenLastCalledWith("482913")
+		await press("Check server connection")
+		await waitFor(() => expect(screen.getByText(/The server answered in \d+ ms/)).toBeOnTheScreen())
+		expect(authService.session).toHaveBeenCalledWith(1)
 	})
 })

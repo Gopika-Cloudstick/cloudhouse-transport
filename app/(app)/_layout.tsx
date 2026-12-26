@@ -2,6 +2,7 @@ import { Stack } from "expo-router"
 import { CardStyleInterpolators, Stack as JsStack } from "expo-router/js-stack"
 import { Platform } from "react-native"
 
+import { SupportFrame } from "@/features/auth/support-banner"
 import { colors } from "@/theme/theme"
 
 // Forms rise from the bottom. They are ordinary screens, not native modals: the sign-in screen must be able to cover
@@ -9,7 +10,7 @@ import { colors } from "@/theme/theme"
 const FORMS = ["customers/new", "customers/[customerId]/edit", "invoices/new", "invoices/[invoiceId]/edit", "expenses/new", "expenses/[expenseId]/edit", "staff/new"]
 
 export default function SignedInLayout() {
-	return Platform.OS === "android" ? <AndroidStack /> : <NativeStack />
+	return <SupportFrame>{Platform.OS === "android" ? <AndroidStack /> : <NativeStack />}</SupportFrame>
 }
 
 function NativeStack() {

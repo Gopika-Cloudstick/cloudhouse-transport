@@ -14,6 +14,8 @@ export const PERMISSIONS = {
 	invoiceManage: "invoice.manage",
 	invoiceDelete: "invoice.delete",
 	paymentCreate: "payment.create",
+	paymentDelete: "payment.delete",
+	bankView: "bank.view",
 	bankManage: "bank.manage",
 	expenseCreate: "expense.create",
 	expenseViewAll: "expense.view_all",
@@ -28,10 +30,17 @@ export const PERMISSIONS = {
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS]
 
 /**
- * Whether the user may do something, from the list the server sends. Today the admin and staff both hold every
- * permission. A session without a list allows everything and lets the server decide, like the web app.
+ * Whether the user may do something, from the list the server sends. The list already leaves out what the business's
+ * turned-off modules cover. Nothing is allowed without a list (an old saved session): the app asks the server again
+ * at start, and the server decides in any case.
  */
 export function userCan(user: AuthUser | null, permission: Permission): boolean {
+	if (!user?.permissions) return false
+	return user.permissions.includes(permission)
+}
+
+/** Whether the business has a module turned on. Sessions from servers without modules have every module. */
+export function moduleOn(user: AuthUser | null, key: string): boolean {
 	if (!user) return false
-	return user.permissions ? user.permissions.includes(permission) : true
+	return user.modules ? user.modules.includes(key) : true
 }

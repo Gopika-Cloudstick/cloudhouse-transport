@@ -13,7 +13,7 @@ import { NoAccess } from "@/features/settings/no-access"
 import { useRefreshOnFocus, useStaff } from "@/hooks/queries"
 import { refreshAfter } from "@/hooks/query-client"
 import { usePermission, useUserId } from "@/hooks/use-session"
-import { Avatar, Chips, IconButton, Pill, SwitchRow } from "@/ui/controls"
+import { Avatar, Chips, IconButton, SwitchRow } from "@/ui/controls"
 import { BackHeader, Card, QueryGate, Screen, ScrollPage, StaleNotice, StateMessage } from "@/ui/layout"
 import { ActionSheet } from "@/ui/sheet"
 import { Txt } from "@/ui/text"
@@ -21,9 +21,9 @@ import { ResetPasswordSheet } from "./reset-password-sheet"
 
 type Filter = "all" | "active" | "inactive"
 
-/** Why this account cannot be switched off here, or "" when it can. The admin is listed but only staff are managed here. */
+/** Why this account cannot be switched off here, or "" when it can. Everyone in the business is Staff and can be managed
+ * here, except your own account, so nobody locks themselves out. */
 function lockedReason(member: Staff, userId: number): string {
-	if (member.role === "admin") return "The admin account cannot be deactivated"
 	return member.id === userId ? "You cannot deactivate your own account" : ""
 }
 
@@ -84,11 +84,10 @@ function StaffList() {
 							<Txt v="name" style={{ flexShrink: 1 }}>
 								{member.name}
 							</Txt>
-							{member.role === "admin" ? <Pill label="Admin" tone="accent" /> : null}
 						</View>
 						<Txt v="caption">Added {formatDate(member.created_at)}</Txt>
 					</View>
-					{member.role !== "admin" ? <IconButton kind="plain" icon="more" label={`Actions for ${member.name}`} disabled={busyId !== 0} onPress={() => setMenuFor(member)} /> : null}
+					<IconButton kind="plain" icon="more" label={`Actions for ${member.name}`} disabled={busyId !== 0} onPress={() => setMenuFor(member)} />
 				</View>
 				<View style={{ gap: 2 }}>
 					<Txt selectable>{member.email}</Txt>
@@ -104,7 +103,7 @@ function StaffList() {
 	return (
 		<Screen header={<BackHeader title="Staff" right={<IconButton icon="plus" label="Add staff" onPress={add} />} />}>
 			<ScrollPage refresh={query.refetch}>
-				<Txt v="muted">A password is generated for each person when they are added; they sign in with their email and that password and can do everything in the app, the same as the admin. If a password is lost, use Reset password to set a new one.</Txt>
+				<Txt v="muted">A password is generated for each person when they are added; they sign in with their email and that password and can do everything in the app. If a password is lost, use Reset password to set a new one.</Txt>
 				<StaleNotice query={query} />
 				<QueryGate query={query}>
 					{() =>

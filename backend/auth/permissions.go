@@ -1,10 +1,10 @@
 package auth
 
-const (
-	RoleAdmin = "admin"
-	// RoleStaff is stored as "mechanic" (the existing value); the UI calls these accounts "Staff".
-	RoleStaff = "mechanic"
-)
+// RoleStaff is the only business role: every account that works in a business is Staff. It is stored as "mechanic"
+// (the existing value); the app and the console call these accounts "Staff". There is no business-level admin: the
+// platform's Super Admins are a separate table (platform_admins) with their own sign-in. Migration 0035 turned the
+// former "admin" accounts into Staff and allows only this value from then on.
+const RoleStaff = "mechanic"
 
 const (
 	PermDashboardView = "dashboard.view"
@@ -49,11 +49,10 @@ var allPermissions = []string{
 	PermExpenseCategoryManage, PermStaffManage, PermSettingsManage,
 }
 
-// rolePermissions is the single list of what each role may do. The login and session responses send it to the frontend,
-// which only reads it; routes check it with Require (or Can inside a handler).
-// There is no difference between the admin and staff: every account that can sign in may do everything.
+// rolePermissions is the single list of what each role may do. The login and session responses send it to the frontend
+// (filtered by the business's modules), which only reads it; routes check it with Require (or Can inside a handler).
+// Staff may do everything in their own business; any other role (none exists) cannot sign in.
 var rolePermissions = map[string][]string{
-	RoleAdmin: allPermissions,
 	RoleStaff: allPermissions,
 }
 

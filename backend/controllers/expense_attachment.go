@@ -27,6 +27,10 @@ const (
 	maxAttachmentNameRunes    = 150
 	// the whole multipart request: every file at full size plus room for the form fields
 	maxExpenseRequestBytes = MaxExpenseAttachments*MaxExpenseAttachmentBytes + 1<<20
+	// MaxRequestBytes is the largest request body the API accepts at all (the expense upload above)
+	MaxRequestBytes = maxExpenseRequestBytes
+	// MaxLogoRequestBytes is the logo upload: the 1 MB file plus the multipart framing
+	MaxLogoRequestBytes = maxLogoBytes + 64<<10
 )
 
 // attachmentTypes are the file types accepted, detected from the file's contents (not its name), with their extension.
@@ -139,9 +143,9 @@ func bindExpenseRequest(c echo.Context, input *ExpenseInput) ([]uploadedFile, st
 
 // saveExpenseAttachments removes the attachments the user took off and adds the new ones, keeping at most 5 in all.
 // It runs inside the transaction that saves the expense, so the expense and its files are saved together or not at all.
-func saveExpenseAttachments(tx *gorm.DB, expenseID, userID uint, remove []uint, files []uploadedFile) (string, error) {
+func saveExpenseAttachments(tx *gorm.DB, businessID, expenseID, userID uint, remove []uint, files []uploadedFile) (string, error) {
 	if len(remove) > 0 {
-		if err := tx.Where("expense_id = ? AND id IN ?", expenseID, remove).Delete(&models.ExpenseAttachment{}).Error; err != nil {
+		if err := tx.Scopes(ForBusiness(businessID, "expense_attachments")).Where("expense_id = ? AND id IN ?", expenseID, remove).Delete(&models.ExpenseAttachment{}).Error; err != nil {
 			return "", err
 		}
 	}
@@ -149,7 +153,7 @@ func saveExpenseAttachments(tx *gorm.DB, expenseID, userID uint, remove []uint, 
 		return "", nil
 	}
 	var count int64
-	if err := tx.Model(&models.ExpenseAttachment{}).Where("expense_id = ?", expenseID).Count(&count).Error; err != nil {
+	if err := tx.Scopes(ForBusiness(businessID, "expense_attachments")).Model(&models.ExpenseAttachment{}).Where("expense_id = ?", expenseID).Count(&count).Error; err != nil {
 		return "", err
 	}
 	if int(count)+len(files) > MaxExpenseAttachments {
@@ -157,10 +161,10 @@ func saveExpenseAttachments(tx *gorm.DB, expenseID, userID uint, remove []uint, 
 	}
 	for _, file := range files {
 		attachment := models.ExpenseAttachment{
-			ExpenseID: expenseID, FileName: file.Name, ContentType: file.ContentType,
+			BusinessID: businessID, ExpenseID: expenseID, FileName: file.Name, ContentType: file.ContentType,
 			SizeBytes: int64(len(file.Data)), Data: file.Data, UploadedBy: userID,
 		}
-		if err := tx.Create(&attachment).Error; err != nil {
+		if err := tx.Create(&attachment).Error; err != nil { // scope: attachment.BusinessID set above
 			return "", err
 		}
 	}
@@ -168,9 +172,9 @@ func saveExpenseAttachments(tx *gorm.DB, expenseID, userID uint, remove []uint, 
 }
 
 // expenseAttachments lists an expense's attachments without their contents.
-func expenseAttachments(expenseID uint) []models.ExpenseAttachment {
+func expenseAttachments(businessID, expenseID uint) []models.ExpenseAttachment {
 	attachments := []models.ExpenseAttachment{}
-	config.DB.Omit("data").Where("expense_id = ?", expenseID).Order("id").Find(&attachments)
+	config.DB.Scopes(ForBusiness(businessID, "expense_attachments")).Omit("data").Where("expense_id = ?", expenseID).Order("id").Find(&attachments)
 	return attachments
 }
 
@@ -188,7 +192,7 @@ func GetExpenseAttachment(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid attachment"})
 	}
 	var attachment models.ExpenseAttachment
-	if err := config.DB.Where("id = ? AND expense_id = ?", attachmentID, expense.ID).First(&attachment).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessOf(c), "expense_attachments")).Where("id = ? AND expense_id = ?", attachmentID, expense.ID).First(&attachment).Error; err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Attachment not found"})
 	}
 	disposition := "inline"

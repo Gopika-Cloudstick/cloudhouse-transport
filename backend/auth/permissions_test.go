@@ -2,30 +2,31 @@ package auth
 
 import "testing"
 
-// There is no difference between the admin and staff: both may do everything.
-func TestAdminAndStaffHaveTheSameAccess(t *testing.T) {
-	for _, role := range []string{RoleAdmin, RoleStaff} {
-		if !CanSignIn(role) {
-			t.Errorf("%s should be able to sign in", role)
-		}
-		if len(PermissionsFor(role)) != len(allPermissions) {
-			t.Errorf("%s should have every permission", role)
-		}
-		for _, p := range allPermissions {
-			if !RoleCan(role, p) {
-				t.Errorf("%s should have %s", role, p)
-			}
+// Staff is the only business role, and may do everything in its business. The former business "admin" role is gone:
+// such an account cannot sign in (migration 0035 turned every one of them into Staff).
+func TestRolePermissions(t *testing.T) {
+	if !CanSignIn(RoleStaff) {
+		t.Error("staff should be able to sign in")
+	}
+	for _, p := range allPermissions {
+		if !RoleCan(RoleStaff, p) {
+			t.Errorf("staff should have %s", p)
 		}
 	}
-	if CanSignIn("customer") || RoleCan("", PermExpenseCreate) {
-		t.Error("unknown roles must have no access")
+	if len(PermissionsFor(RoleStaff)) != len(allPermissions) {
+		t.Errorf("staff has %d permissions, want all %d", len(PermissionsFor(RoleStaff)), len(allPermissions))
+	}
+	for _, role := range []string{"admin", "customer", ""} {
+		if CanSignIn(role) || RoleCan(role, PermExpenseCreate) || len(PermissionsFor(role)) != 0 {
+			t.Errorf("role %q must have no access", role)
+		}
 	}
 }
 
 func TestPermissionsForReturnsCopy(t *testing.T) {
 	list := PermissionsFor(RoleStaff)
 	list[0] = ""
-	if !RoleCan(RoleStaff, allPermissions[0]) || !RoleCan(RoleAdmin, allPermissions[0]) {
+	if !RoleCan(RoleStaff, allPermissions[0]) {
 		t.Fatal("PermissionsFor must not expose the internal slice")
 	}
 }

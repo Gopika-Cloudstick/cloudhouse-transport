@@ -10,6 +10,13 @@ export interface CompanyDetails {
 	bank_iban: string
 	bank_branch: string
 	bank_swift: string
+	/** The business's tax wording, e.g. "VAT" and "TRN" (set in the console). Older servers do not send them. */
+	tax_label?: string
+	tax_id_label?: string
+	/** Printed at the foot of every invoice. */
+	invoice_footer_note?: string
+	/** Filled into the payment terms of a new invoice. */
+	default_payment_terms?: string
 }
 
 export interface Setting extends CompanyDetails {

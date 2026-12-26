@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestExpenseAndStaffEdgeCases(t *testing.T) {
 	adminID, adminToken := createAdmin(t)
 	admin := "/api/v1/users/" + strconv.Itoa(int(adminID))
 	var category models.ExpenseCategory
-	if err := config.DB.Where("is_active = true").First(&category).Error; err != nil {
+	if err := config.DB.Where("business_id = 1 AND is_active = true").First(&category).Error; err != nil {
 		t.Fatal(err)
 	}
 	today := time.Now().In(time.FixedZone("Dubai", 4*3600)).Format("2006-01-02")
@@ -75,16 +76,26 @@ func TestExpenseAndStaffEdgeCases(t *testing.T) {
 		}
 	}
 
-	// --- a staff member whose only record is a file on a colleague's expense cannot be deleted, and is told why
+	// --- every staff member may work on a colleague's expense, attaching a file included
 	if res := callMultipart(t, "PATCH", staff+expensePath+"/update", staffToken, expense, map[string][]byte{"bill.pdf": attachmentPDF}); res.Status != 200 {
-		t.Fatalf("staff attaching a file: %d %v", res.Status, res.Body)
+		t.Fatalf("staff attaching a file to a colleague's expense: %d %v, want 200", res.Status, res.Body)
+	}
+	// a staff member whose only record is a file on a colleague's expense cannot be deleted, and is told why
+	var expenseID uint
+	config.DB.Raw("SELECT id FROM expenses WHERE id = ?", strings.TrimPrefix(expensePath, "/expense/")).Scan(&expenseID)
+	if err := config.DB.Exec(`INSERT INTO expense_attachments (business_id, expense_id, file_name, content_type, size_bytes, data, uploaded_by, created_at)
+		VALUES (1, ?, 'bill.pdf', 'application/pdf', ?, ?, ?, now())`, expenseID, len(attachmentPDF), attachmentPDF, staffID).Error; err != nil {
+		t.Fatalf("insert legacy attachment: %v", err)
 	}
 	if res := call(t, "DELETE", admin+"/staff/"+staffID+"/delete", adminToken, nil); res.Status != http.StatusConflict {
 		t.Errorf("deleting staff who attached a file: %d %v, want 409", res.Status, res.Body)
 	}
 
-	// --- your own password is changed with the current password, never through the staff reset
+	// --- nobody resets their own password through the staff routes (it changes with the current one, in Settings)
 	if res := call(t, "PATCH", staff+"/staff/"+staffID+"/reset-password", staffToken, map[string]string{"password": "Another2pass"}); res.Status != http.StatusConflict {
 		t.Errorf("staff resetting their own password: %d, want 409", res.Status)
+	}
+	if res := call(t, "PATCH", admin+"/staff/"+strconv.Itoa(int(adminID))+"/reset-password", adminToken, map[string]string{"password": "Another2pass"}); res.Status != http.StatusConflict {
+		t.Errorf("the first staff member resetting their own password through the staff route: %d, want 409", res.Status)
 	}
 }

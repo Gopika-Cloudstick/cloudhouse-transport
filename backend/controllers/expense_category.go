@@ -36,9 +36,9 @@ func cleanCategoryName(value string) (string, string) {
 	return name, ""
 }
 
-func categoryNameTaken(name string, exceptID uint) bool {
+func categoryNameTaken(businessID uint, name string, exceptID uint) bool {
 	var count int64
-	config.DB.Model(&models.ExpenseCategory{}).Where("lower(name) = lower(?) AND id <> ?", name, exceptID).Count(&count)
+	config.DB.Scopes(ForBusiness(businessID, "expense_categories")).Model(&models.ExpenseCategory{}).Where("lower(name) = lower(?) AND id <> ?", name, exceptID).Count(&count)
 	return count > 0
 }
 
@@ -48,14 +48,14 @@ func findCategory(c echo.Context) (models.ExpenseCategory, bool) {
 	if err != nil {
 		return category, false
 	}
-	return category, config.DB.First(&category, id).Error == nil
+	return category, config.DB.Scopes(ForBusiness(businessOf(c), "expense_categories")).First(&category, id).Error == nil
 }
 
 // ListExpenseCategories is open to every signed-in user (the expense form needs it). ?active=true lists only active ones.
 func ListExpenseCategories(c echo.Context) error {
 	rows := []ExpenseCategoryRow{}
-	query := config.DB.Table("expense_categories").
-		Select("expense_categories.*, (SELECT COUNT(*) FROM expenses WHERE expenses.category_id = expense_categories.id) AS expense_count")
+	query := config.DB.Scopes(ForBusiness(businessOf(c), "expense_categories")).Table("expense_categories").
+		Select("expense_categories.*, (SELECT COUNT(*) FROM expenses WHERE expenses.business_id = expense_categories.business_id AND expenses.category_id = expense_categories.id) AS expense_count")
 	if c.QueryParam("active") == "true" {
 		query = query.Where("is_active = true")
 	}
@@ -77,12 +77,12 @@ func CreateExpenseCategory(c echo.Context) error {
 	if message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	if categoryNameTaken(name, 0) {
+	if categoryNameTaken(businessOf(c), name, 0) {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This category already exists"})
 	}
 	isActive := true
-	category := models.ExpenseCategory{Name: name, IsActive: &isActive}
-	if err := config.DB.Create(&category).Error; err != nil {
+	category := models.ExpenseCategory{BusinessID: businessOf(c), Name: name, IsActive: &isActive}
+	if err := config.DB.Create(&category).Error; err != nil { // scope: category.BusinessID set above
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to add the category, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Category added", "data": ExpenseCategoryRow{ExpenseCategory: category}})
@@ -106,7 +106,7 @@ func UpdateExpenseCategory(c echo.Context) error {
 		if message != "" {
 			return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 		}
-		if categoryNameTaken(name, category.ID) {
+		if categoryNameTaken(businessOf(c), name, category.ID) {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This category already exists"})
 		}
 		updates["name"] = name
@@ -114,10 +114,10 @@ func UpdateExpenseCategory(c echo.Context) error {
 	if input.IsActive != nil {
 		updates["is_active"] = *input.IsActive
 	}
-	if err := config.DB.Model(&category).Updates(updates).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessOf(c), "expense_categories")).Model(&category).Updates(updates).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to update the category, please try again"})
 	}
-	config.DB.First(&category, category.ID)
+	config.DB.Scopes(ForBusiness(businessOf(c), "expense_categories")).First(&category, category.ID)
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Category updated", "data": category})
 }
 
@@ -130,11 +130,11 @@ func DeleteExpenseCategory(c echo.Context) error {
 	if !found {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Category not found"})
 	}
-	config.DB.Model(&models.Expense{}).Where("category_id = ?", category.ID).Count(&used)
+	config.DB.Scopes(ForBusiness(businessOf(c), "expenses")).Model(&models.Expense{}).Where("category_id = ?", category.ID).Count(&used)
 	if used > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "This category is used by expenses, so it cannot be deleted. Deactivate it instead"})
 	}
-	if err := config.DB.Delete(&category).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessOf(c), "expense_categories")).Delete(&category).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to delete the category, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Category deleted"})

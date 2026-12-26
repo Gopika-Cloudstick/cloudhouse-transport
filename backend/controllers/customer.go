@@ -39,7 +39,7 @@ type CustomerRow struct {
 	Outstanding []CurrencyAmount `json:"outstanding"`
 }
 
-func cleanCustomerInput(input *CustomerInput) string {
+func cleanCustomerInput(c echo.Context, input *CustomerInput) string {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Company = strings.TrimSpace(input.Company)
 	input.Phone = strings.TrimSpace(input.Phone)
@@ -48,9 +48,6 @@ func cleanCustomerInput(input *CustomerInput) string {
 	input.Country = strings.TrimSpace(input.Country)
 	input.TaxID = strings.ToUpper(strings.TrimSpace(input.TaxID))
 	input.Notes = strings.TrimSpace(input.Notes)
-	if input.DefaultCurrency == "" {
-		input.DefaultCurrency = "AED"
-	}
 	if input.Country == "" {
 		input.Country = "UAE"
 	}
@@ -63,13 +60,10 @@ func cleanCustomerInput(input *CustomerInput) string {
 	if input.Email != "" && !regexp.MustCompile(config.EmailRegex).MatchString(input.Email) {
 		return "Please enter a valid email address"
 	}
-	if !Currencies[input.DefaultCurrency] {
-		return "Currency must be AED"
-	}
-	return ""
+	return checkCurrency(c, &input.DefaultCurrency)
 }
 
-func attachOutstanding(rows []CustomerRow) error {
+func attachOutstanding(businessID uint, rows []CustomerRow) error {
 	ids := make([]uint, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.ID)
@@ -78,7 +72,7 @@ func attachOutstanding(rows []CustomerRow) error {
 		return nil
 	}
 	var sums []CurrencyAmount
-	err := config.DB.Table("invoices").
+	err := config.DB.Scopes(ForBusiness(businessID, "invoices")).Table("invoices").
 		Select("customer_id, currency, COALESCE(SUM(total - paid_amount), 0) AS amount").
 		Where("customer_id IN ? AND status NOT IN ('paid', 'cancelled', 'closed')", ids).
 		Group("customer_id, currency").Order("currency ASC").Scan(&sums).Error
@@ -99,26 +93,23 @@ func attachOutstanding(rows []CustomerRow) error {
 }
 
 func CreateCustomer(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	var input CustomerInput
 	var duplicate int64
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if err := c.Bind(&input); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid input"})
 	}
-	if message := cleanCustomerInput(&input); message != "" {
+	if message := cleanCustomerInput(c, &input); message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
 	vehicleNumbers, status, message := CheckVehicleList(input.Vehicles)
 	if message != "" {
 		return c.JSON(status, echo.Map{"success": false, "error": message})
 	}
-	if owners := FindVehicleOwners(vehicleNumbers, 0); len(owners) > 0 {
+	if owners := FindVehicleOwners(businessID, vehicleNumbers, 0); len(owners) > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": VehicleOwnerMessage(owners[0], 0)})
 	}
-	config.DB.Model(&models.Customer{}).Where("phone = ?", input.Phone).Count(&duplicate)
+	config.DB.Scopes(ForBusiness(businessID, "customers")).Model(&models.Customer{}).Where("phone = ?", input.Phone).Count(&duplicate)
 	if duplicate > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A customer with this phone number already exists"})
 	}
@@ -127,20 +118,22 @@ func CreateCustomer(c echo.Context) error {
 		isActive = *input.IsActive
 	}
 	customer := models.Customer{
-		Name: input.Name, Company: input.Company, Phone: input.Phone, Email: input.Email, Address: input.Address,
+		BusinessID: businessID, Name: input.Name, Company: input.Company, Phone: input.Phone, Email: input.Email, Address: input.Address,
 		Country: input.Country, TaxID: input.TaxID, DefaultCurrency: input.DefaultCurrency, Notes: input.Notes, IsActive: &isActive,
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
+		// scope: customer.BusinessID set above
 		if err := tx.Create(&customer).Error; err != nil {
 			return err
 		}
 		if len(input.Vehicles) == 0 {
 			return nil
 		}
-		return tx.Create(BuildVehicles(customer.ID, input.Vehicles)).Error
+		// scope: BuildVehicles sets businessID on every vehicle
+		return tx.Create(BuildVehicles(businessID, customer.ID, input.Vehicles)).Error
 	})
 	if err != nil {
-		if owners := FindVehicleOwners(vehicleNumbers, 0); len(owners) > 0 {
+		if owners := FindVehicleOwners(businessID, vehicleNumbers, 0); len(owners) > 0 {
 			return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": VehicleOwnerMessage(owners[0], 0)})
 		}
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to create the customer, please try again"})
@@ -149,16 +142,13 @@ func CreateCustomer(c echo.Context) error {
 }
 
 func ListCustomers(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	page, limit := PageParams(c.QueryParam("page"), c.QueryParam("limit"))
 	search := strings.TrimSpace(c.QueryParam("search"))
 	isActive := c.QueryParam("is_active")
 	var customers []models.Customer
 	var total int64
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
-	query := config.DB.Model(&models.Customer{})
+	query := config.DB.Scopes(ForBusiness(businessID, "customers")).Model(&models.Customer{})
 	if search != "" {
 		pattern := "%" + search + "%"
 		query = query.Where("(name ILIKE ? OR company ILIKE ? OR phone ILIKE ? OR email ILIKE ?)", pattern, pattern, pattern, pattern)
@@ -178,7 +168,7 @@ func ListCustomers(c echo.Context) error {
 	for _, customer := range customers {
 		rows = append(rows, CustomerRow{Customer: customer})
 	}
-	if err := attachOutstanding(rows); err != nil {
+	if err := attachOutstanding(businessID, rows); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the customer balances"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{
@@ -188,47 +178,41 @@ func ListCustomers(c echo.Context) error {
 }
 
 func GetCustomerById(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var customer models.Customer
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid customer"})
 	}
-	if err := config.DB.First(&customer, id).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).First(&customer, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Customer not found"})
 	}
 	rows := []CustomerRow{{Customer: customer}}
-	if err := attachOutstanding(rows); err != nil {
+	if err := attachOutstanding(businessID, rows); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Couldn't load the customer balances"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "data": rows[0]})
 }
 
 func UpdateCustomer(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var customer models.Customer
 	var input CustomerInput
 	var duplicate int64
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid customer"})
 	}
-	if err := config.DB.First(&customer, id).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).First(&customer, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Customer not found"})
 	}
 	if err := c.Bind(&input); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid input"})
 	}
-	if message := cleanCustomerInput(&input); message != "" {
+	if message := cleanCustomerInput(c, &input); message != "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": message})
 	}
-	config.DB.Model(&models.Customer{}).Where("phone = ? AND id <> ?", input.Phone, id).Count(&duplicate)
+	config.DB.Scopes(ForBusiness(businessID, "customers")).Model(&models.Customer{}).Where("phone = ? AND id <> ?", input.Phone, id).Count(&duplicate)
 	if duplicate > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "A customer with this phone number already exists"})
 	}
@@ -238,31 +222,28 @@ func UpdateCustomer(c echo.Context) error {
 	if input.IsActive != nil {
 		customer.IsActive = input.IsActive
 	}
-	if err := config.DB.Save(&customer).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).Save(&customer).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to update the customer, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Customer updated successfully", "data": customer})
 }
 
 func DeleteCustomer(c echo.Context) error {
-	userID := c.Param("user_id")
+	businessID := businessOf(c)
 	id, idErr := strconv.Atoi(c.Param("id"))
 	var customer models.Customer
 	var invoiceCount int64
-	if _, err := FindActiveUser(userID); err != nil {
-		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Not found, Please check the login"})
-	}
 	if idErr != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Invalid customer"})
 	}
-	if err := config.DB.First(&customer, id).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).First(&customer, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, echo.Map{"success": false, "error": "Customer not found"})
 	}
-	config.DB.Model(&models.Invoice{}).Where("customer_id = ?", id).Count(&invoiceCount)
+	config.DB.Scopes(ForBusiness(businessID, "invoices")).Model(&models.Invoice{}).Where("customer_id = ?", id).Count(&invoiceCount)
 	if invoiceCount > 0 {
 		return c.JSON(http.StatusConflict, echo.Map{"success": false, "error": "Cannot delete: this customer has invoices. Mark the customer inactive instead"})
 	}
-	if err := config.DB.Delete(&customer).Error; err != nil {
+	if err := config.DB.Scopes(ForBusiness(businessID, "customers")).Delete(&customer).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"success": false, "error": "Failed to delete the customer, please try again"})
 	}
 	return c.JSON(http.StatusOK, echo.Map{"success": true, "message": "Customer deleted successfully"})

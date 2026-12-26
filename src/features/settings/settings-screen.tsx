@@ -67,7 +67,7 @@ export function SettingsScreen() {
 						<Txt v="name">{user.name}</Txt>
 						<Txt v="muted">{user.email}</Txt>
 					</View>
-					<Pill label={user.role === "admin" ? "Admin" : "Staff"} tone="accent" />
+					<Pill label="Staff" tone="accent" />
 				</Card>
 				<Menu
 					title="Business"
@@ -75,6 +75,7 @@ export function SettingsScreen() {
 						{ label: "Company & bank details", note: "Printed on every invoice", icon: "building", tone: "accent", path: "/settings/company", shown: maySettings },
 						{ label: "Invoice numbering", note: "Prefix, digits and the next number", icon: "hash", tone: "accent", path: "/settings/invoice-number", shown: maySettings },
 						{ label: "Staff", note: "Who can sign in to the app", icon: "customers", tone: "success", path: "/staff", shown: mayStaff },
+						{ label: "Support access", note: "When CloudHouse support signed in, and why", icon: "lock", tone: "neutral", path: "/settings/support", shown: maySettings },
 					]}
 				/>
 				<Menu title="Your account" items={[{ label: "Change password", note: "Other devices are signed out", icon: "key", tone: "neutral", path: "/settings/password", shown: true }]} />
@@ -86,7 +87,8 @@ export function SettingsScreen() {
 						</Txt>
 					</ListRow>
 				</Card>
-				<Txt v="caption" align="center" style={{ marginTop: 4 }}>
+				{/* a long press opens Developer tools, which asks for the DevTools PIN set in the CloudHouse console */}
+				<Txt v="caption" align="center" style={{ marginTop: 4 }} onLongPress={() => router.push("/settings/developer")}>
 					Cloudhouse Transport · version {Constants.expoConfig?.version ?? "1.0.0"}
 				</Txt>
 			</ScrollPage>

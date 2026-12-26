@@ -2,7 +2,7 @@ import { todayInput } from "@/core/utils/format"
 
 export const DIGIT_OPTIONS = [3, 4, 5, 6, 7, 8]
 
-/** How the next invoice number will look. The year is the year in Dubai, like the server's. */
+/** How the next invoice number will look. The year is the year in the business's time zone, like the server's. */
 export function previewNumber(prefix: string, includeYear: boolean, digits: number, next: number): string {
 	const parts: string[] = []
 	if (prefix.trim()) parts.push(prefix.trim().toUpperCase())
