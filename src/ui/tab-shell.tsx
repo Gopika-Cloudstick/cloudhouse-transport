@@ -26,6 +26,8 @@ export interface ShellPage {
 	/** Something this page puts at the right end of the logo row (Home's account button). Shown only while the page is. */
 	corner?: () => ReactNode
 	render: () => ReactNode
+	/** Content scrolls straight under the header, without the soft fade the other pages have there. */
+	noTopFade?: boolean
 }
 
 interface Props {
@@ -239,6 +241,7 @@ export function TabShell({ pages, index, onSelect }: Props) {
 						))}
 					</View>
 					<View
+						testID="tab-stage"
 						style={styles.stage}
 						onLayout={(event) => {
 							const next = event.nativeEvent.layout.width
@@ -252,11 +255,11 @@ export function TabShell({ pages, index, onSelect }: Props) {
 									<PageSlot key={page.key} i={i} width={measured} active={i === index} progress={progress} from={from} to={to}>
 										{/* the page the route is on, its neighbours (so a swipe shows them at once) and the ones seen before */}
 										{warm || Math.abs(i - index) <= 1 || seen.includes(i) ? <PageBody host={hosts[page.key]} render={page.render} /> : null}
+										{page.noTopFade ? null : <TopFade color={colors.ground} />}
 									</PageSlot>
 								))}
 							</View>
 						) : null}
-						<TopFade color={colors.ground} />
 					</View>
 				</View>
 			</GestureDetector>

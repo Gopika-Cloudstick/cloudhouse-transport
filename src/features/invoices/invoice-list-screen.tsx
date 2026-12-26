@@ -2,9 +2,9 @@ import { router } from "expo-router"
 import { StyleSheet, View } from "react-native"
 
 import { PERMISSIONS } from "@/core/permissions"
-import { dueNote, STATUS_FILTERS, statusLabel } from "@/core/rules/invoice-rules"
+import { dueLabel, dueNote, STATUS_FILTERS, statusLabel } from "@/core/rules/invoice-rules"
 import type { Invoice } from "@/core/types/invoice-types"
-import { formatDate, formatMoney, plural } from "@/core/utils/format"
+import { formatMoney, plural } from "@/core/utils/format"
 import { invoiceBalance, paidPercent } from "@/core/utils/invoice-balance"
 import { useInvoices, useRefreshOnFocus } from "@/hooks/queries"
 import { useDebounce } from "@/hooks/use-debounce"
@@ -66,7 +66,7 @@ function progressNote(invoice: Invoice): { text: string; bad: boolean } {
 	if (invoice.status === "cancelled" || invoice.status === "closed") return { text: note.text, bad: false }
 	if (invoice.status === "paid") return { text: "Paid in full", bad: false }
 	if (note.bad) return note
-	const due = `Due ${formatDate(invoice.due_date)}`
+	const due = dueLabel(invoice)
 	return { text: invoice.status === "partial" ? `${paidPercent(invoice)}% paid · ${due}` : due, bad: false }
 }
 

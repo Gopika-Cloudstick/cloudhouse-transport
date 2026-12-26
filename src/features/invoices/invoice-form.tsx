@@ -2,7 +2,7 @@ import { router } from "expo-router"
 import { useState } from "react"
 import { Pressable, View } from "react-native"
 
-import { checkInvoiceForm, emptyLine, formTotals, initialFormState, lineValues, toInvoicePayload, withIssueDate, withPeriodFrom, withVat } from "@/core/rules/invoice-rules"
+import { checkInvoiceForm, INVOICE_ON_DUE, emptyLine, formTotals, initialFormState, lineValues, toInvoicePayload, withIssueDate, withPeriodFrom, withVat } from "@/core/rules/invoice-rules"
 import type { InvoiceFormState, LineState, ProblemArea } from "@/core/rules/invoice-rules"
 import type { Customer } from "@/core/types/customer-types"
 import type { Invoice, InvoicePayload } from "@/core/types/invoice-types"
@@ -156,7 +156,7 @@ export function InvoiceForm({ invoice, customer, vehicle, initialVatIncluded, sa
 					<DateField label="Invoice date" value={state.issueDate} onChange={(value) => update(withIssueDate(state, value))} disabled={locked} />
 				</View>
 				<View style={{ flex: 1 }}>
-					<DateField label="Due date" value={state.dueDate} min={state.issueDate} onChange={(dueDate) => change({ dueDate })} disabled={locked} />
+					<DateField label="Due date" clearable placeholder={INVOICE_ON_DUE} value={state.dueDate} min={state.issueDate} onChange={(dueDate) => change({ dueDate })} disabled={locked} />
 				</View>
 			</View>
 			{problemIn("dates") ? <Txt v="error">{problemIn("dates")}</Txt> : null}

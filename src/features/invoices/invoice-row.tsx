@@ -1,7 +1,7 @@
 import { router } from "expo-router"
 import { View } from "react-native"
 
-import { dueNote, statusLabel } from "@/core/rules/invoice-rules"
+import { dueLabel, dueNote, statusLabel } from "@/core/rules/invoice-rules"
 import type { Invoice, InvoiceStatus } from "@/core/types/invoice-types"
 import { formatDate, formatMoney } from "@/core/utils/format"
 import { invoiceBalance } from "@/core/utils/invoice-balance"
@@ -47,7 +47,7 @@ export function InvoiceRow({ invoice, first, byNumber = false }: Props) {
 				</Txt>
 				{byNumber && open ? (
 					<Txt v="caption" numberOfLines={1} color={note.bad ? colors.danger : colors.textMuted}>
-						{`Due ${formatDate(invoice.due_date)} · Balance ${formatMoney(balance)}`}
+						{`${dueLabel(invoice)} · Balance ${formatMoney(balance)}`}
 					</Txt>
 				) : null}
 			</View>

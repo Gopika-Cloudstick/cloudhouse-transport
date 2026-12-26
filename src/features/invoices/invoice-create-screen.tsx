@@ -63,7 +63,7 @@ export function InvoiceCreateScreen() {
 		try {
 			const { payload, total } = last
 			const recent = (await invoiceService.list(userId, { page: 1, limit: 10, customer_id: payload.customer_id })).data ?? []
-			const match = recent.find((invoice) => invoice.vehicle_id === payload.vehicle_id && Math.abs(invoice.total - total) < 0.005 && toDateInput(invoice.issue_date) === payload.issue_date && toDateInput(invoice.due_date) === payload.due_date)
+			const match = recent.find((invoice) => invoice.vehicle_id === payload.vehicle_id && Math.abs(invoice.total - total) < 0.005 && toDateInput(invoice.issue_date) === payload.issue_date && toDateInput(invoice.due_date ?? "") === payload.due_date)
 			if (!match) {
 				reset()
 				showToast("The invoice was not created. You can save it now", "error")

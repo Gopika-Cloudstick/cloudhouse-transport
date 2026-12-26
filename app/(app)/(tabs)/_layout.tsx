@@ -25,7 +25,7 @@ export default function TabsLayout() {
 	const ownExpenses = usePermission(PERMISSIONS.expenseViewOwn)
 
 	const all: (TabPage & { allowed: boolean })[] = [
-		{ key: "index", path: "/", title: "Home", icon: "dashboard", corner: () => <DashboardCorner />, allowed: dashboard, render: () => <DashboardScreen /> },
+		{ key: "index", path: "/", title: "Home", icon: "dashboard", corner: () => <DashboardCorner />, noTopFade: true, allowed: dashboard, render: () => <DashboardScreen /> },
 		{ key: "customers", path: "/customers", title: "Customers", icon: "customers", allowed: customers, render: () => <CustomersScreen /> },
 		{ key: "invoices", path: "/invoices", title: "Invoices", icon: "invoices", allowed: invoices, render: () => <InvoiceListScreen /> },
 		{ key: "expenses", path: "/expenses", title: "Expenses", icon: "expenses", allowed: allExpenses || ownExpenses, render: () => <ExpenseListScreen /> },

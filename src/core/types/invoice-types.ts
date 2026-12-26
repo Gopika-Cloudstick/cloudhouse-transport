@@ -34,7 +34,8 @@ export interface Invoice {
 	vehicle: Vehicle | null
 	currency: Currency
 	issue_date: string
-	due_date: string
+	/** Null when none was agreed with the customer: it then reads "Invoice on due". */
+	due_date: string | null
 	period_from: string | null
 	period_to: string | null
 	ref_number: string
@@ -75,6 +76,7 @@ export interface InvoicePayload {
 	vehicle_id: number
 	currency: Currency
 	issue_date: string
+	/** Empty when there is no due date. */
 	due_date: string
 	period_from: string
 	period_to: string

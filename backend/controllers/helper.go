@@ -82,9 +82,9 @@ func InvoiceStatus(total, paid decimal.Decimal) string {
 	return "unpaid"
 }
 
-// MarkOverdue sets IsOverdue; today is the date in the business's time zone (todayOf).
+// MarkOverdue sets IsOverdue; today is the date in the business's time zone (todayOf). An invoice without a due date is never overdue.
 func MarkOverdue(invoice *models.Invoice, today time.Time) {
-	invoice.IsOverdue = invoice.Status != "paid" && invoice.Status != "cancelled" && invoice.Status != "closed" && invoice.DueDate.Before(today)
+	invoice.IsOverdue = invoice.Status != "paid" && invoice.Status != "cancelled" && invoice.Status != "closed" && invoice.DueDate != nil && invoice.DueDate.Before(today)
 }
 
 func FormatInvoiceNumber(prefix string, includeYear bool, padding int, number int64, year int) string {

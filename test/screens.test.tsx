@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { Provider } from "react-redux"
 
 import { emptyLine } from "@/core/rules/invoice-rules"
+import type { Invoice } from "@/core/types/invoice-types"
 import { authService } from "@/core/services/authService"
 import { bankService } from "@/core/services/bankService"
 import { devtoolsService } from "@/core/services/devtoolsService"
@@ -16,6 +17,8 @@ import { DeveloperScreen } from "@/features/settings/developer-screen"
 import { Text } from "react-native"
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context"
 import { InvoiceDetailScreen } from "@/features/invoices/invoice-detail-screen"
+import { InvoiceForm } from "@/features/invoices/invoice-form"
+import { InvoiceRow } from "@/features/invoices/invoice-row"
 import { ItemSheet } from "@/features/invoices/item-sheet"
 import { PaymentSheet } from "@/features/payments/payment-sheet"
 import { queryClient } from "@/hooks/query-client"
@@ -295,6 +298,37 @@ describe("invoice page", () => {
 		expect(screen.getByText("Delete invoice INV-2026-0001? This cannot be undone.")).toBeOnTheScreen()
 		await press("Cancel")
 		expect(invoiceService.remove).not.toHaveBeenCalled()
+	})
+})
+
+describe("due date", () => {
+	const { customer, vehicle } = makeInvoice()
+	const form = (invoice?: Invoice) =>
+		show(<InvoiceForm invoice={invoice} customer={customer!} vehicle={vehicle!} initialVatIncluded saving={false} error="" onSubmit={jest.fn()} onCheck={jest.fn()} onDirty={jest.fn()} onBack={jest.fn()} />)
+	it("is empty on a new invoice", async () => {
+		await form()
+		expect(screen.getByLabelText("Due date, Invoice on due")).toBeOnTheScreen()
+	})
+	it("shows the one that was given when editing", async () => {
+		await form(makeInvoice({ due_date: "2026-12-31T00:00:00Z" }))
+		expect(screen.getByLabelText("Due date, 31 Dec 2026")).toBeOnTheScreen()
+	})
+	it("reads Invoice on due on the invoice page without one, and payment can be collected", async () => {
+		jest.mocked(invoiceService.getById).mockResolvedValue(makeInvoice({ due_date: null }))
+		await show(<InvoiceDetailScreen invoiceId={7} />)
+		expect((await screen.findAllByText("Invoice on due")).length).toBe(2)
+		expect(screen.getByRole("button", { name: /Record payment/ })).toBeEnabled()
+	})
+	it("shows the given date on the invoice page", async () => {
+		jest.mocked(invoiceService.getById).mockResolvedValue(makeInvoice({ due_date: "2026-12-31T00:00:00Z" }))
+		await show(<InvoiceDetailScreen invoiceId={7} />)
+		expect(await screen.findByText("Due 31 Dec 2026")).toBeOnTheScreen()
+		expect(screen.queryByText("Invoice on due")).toBeNull()
+	})
+	it("is told apart in lists", async () => {
+		await show(<><InvoiceRow first byNumber invoice={makeInvoice({ due_date: null })} /><InvoiceRow first={false} byNumber invoice={makeInvoice({ id: 8, due_date: "2026-12-31T00:00:00Z" })} /></>)
+		expect(screen.getByText(/^Invoice on due · Balance/)).toBeOnTheScreen()
+		expect(screen.getByText(/^Due 31 Dec 2026 · Balance/)).toBeOnTheScreen()
 	})
 })
 

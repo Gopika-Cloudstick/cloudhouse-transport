@@ -113,7 +113,7 @@ export function TopFade({ color, height = TOP_FADE_HEIGHT }: { color: string; he
 	const id = useSvgId()
 	const { width, onLayout } = useSize()
 	return (
-		<View pointerEvents="none" onLayout={onLayout} style={{ position: "absolute", top: 0, left: 0, right: 0, height }}>
+		<View testID="top-fade" pointerEvents="none" onLayout={onLayout} style={{ position: "absolute", top: 0, left: 0, right: 0, height }}>
 			{width > 0 ? (
 				<Svg width={width} height={height}>
 					<Defs>

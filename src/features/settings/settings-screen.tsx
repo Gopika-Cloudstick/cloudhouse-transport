@@ -57,7 +57,6 @@ export function SettingsScreen() {
 	const user = useAppSelector((state) => state.auth.user)
 	const maySettings = usePermission(PERMISSIONS.settingsManage)
 	const mayStaff = usePermission(PERMISSIONS.staffManage)
-	const mayCategories = usePermission(PERMISSIONS.expenseCategoryManage)
 	if (!user) return null
 	return (
 		<Screen header={<TabTitle title="Settings" />}>
@@ -75,7 +74,6 @@ export function SettingsScreen() {
 					items={[
 						{ label: "Company & bank details", note: "Printed on every invoice", icon: "building", tone: "accent", path: "/settings/company", shown: maySettings },
 						{ label: "Invoice numbering", note: "Prefix, digits and the next number", icon: "hash", tone: "accent", path: "/settings/invoice-number", shown: maySettings },
-						{ label: "Expense categories", note: "Add, rename or switch off categories", icon: "tag", tone: "warning", path: "/expenses/categories", shown: mayCategories },
 						{ label: "Staff", note: "Who can sign in to the app", icon: "customers", tone: "success", path: "/staff", shown: mayStaff },
 						{ label: "Support access", note: "When CloudHouse support signed in, and why", icon: "lock", tone: "neutral", path: "/settings/support", shown: maySettings },
 					]}

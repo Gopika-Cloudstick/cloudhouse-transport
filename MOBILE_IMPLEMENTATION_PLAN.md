@@ -85,7 +85,7 @@ The API sits under `/api/v1`. Responses have the form `{ success, data | message
 | `users` | Admin and staff | Email unique ignoring case; `password_changed_at` invalidates old sessions |
 | `customers` | Customers | Currency fixed to AED. Phone uniqueness is checked by the application, not the database |
 | `vehicles` | Customer vehicles | Number unique across all customers; cannot be deleted while used by an invoice |
-| `invoices` | Invoice header and stored totals | Unique number; due date on or after issue date; both period dates or neither |
+| `invoices` | Invoice header and stored totals | Unique number; due date optional, on or after issue date; both period dates or neither |
 | `invoice_items` | Invoice lines | `amount` is the taxable value after discount |
 | `invoice_deductions` | Amounts subtracted after VAT | Amount above 0 |
 | `payments` | Payments received | Amount above 0; bank stored by name |
@@ -191,7 +191,7 @@ invoice total  = subtotal + VAT total − deductions
 
 - Customer, vehicle and VAT choice are mandatory before the form opens. Only active customers are offered.
 - Customer and vehicle cannot be changed in the form. The VAT switch appears only when editing.
-- The due date defaults to 30 days after today. Moving the issue date past the due date moves the due date too; the period dates behave the same way.
+- The due date is optional and never filled in automatically. Without one the invoice reads "Invoice on due", is never overdue, and payments are recorded as usual. Moving the issue date past the due date moves the due date too; the period dates behave the same way.
 - A line with no description and no price is ignored. A price without a description is an error.
 - Limits: reference 100 characters, attention and project 150, payment terms 200, deduction description 200.
 - Older invoices may have no vehicle and stay editable (`vehicle_id: 0`).

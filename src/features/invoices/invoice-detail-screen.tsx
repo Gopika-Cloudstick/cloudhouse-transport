@@ -3,7 +3,7 @@ import { useState } from "react"
 import { Pressable, View } from "react-native"
 
 import { PERMISSIONS } from "@/core/permissions"
-import { deleteInvoiceMessage, dueNote, invoiceActions, statusLabel } from "@/core/rules/invoice-rules"
+import { deleteInvoiceMessage, INVOICE_ON_DUE, dueLabel, dueNote, invoiceActions, statusLabel } from "@/core/rules/invoice-rules"
 import { invoiceService } from "@/core/services/invoiceService"
 import type { Invoice } from "@/core/types/invoice-types"
 import { confirmAction } from "@/core/utils/confirm"
@@ -131,7 +131,7 @@ function InvoiceContent({ invoice, onPayments }: { invoice: Invoice; onPayments:
 				<Row>
 					<HeroPill label={statusLabel(invoice.status, invoice.is_overdue)} tone={statusTone(invoice.status, invoice.is_overdue)} />
 					<Txt v="caption" color={note.bad ? colors.onInkBad : colors.onInkMuted}>
-						{cancelled || closed || invoice.status === "paid" ? note.text : `Due ${formatDate(invoice.due_date)}`}
+						{cancelled || closed || invoice.status === "paid" ? note.text : dueLabel(invoice)}
 					</Txt>
 				</Row>
 				<Txt v="muted" color={colors.onInkMuted} style={{ marginTop: 18 }}>
@@ -171,7 +171,7 @@ function InvoiceContent({ invoice, onPayments }: { invoice: Invoice; onPayments:
 
 			<Card style={{ paddingVertical: 8 }}>
 				<DetailRow label="Invoice date" value={formatDate(invoice.issue_date)} />
-				<DetailRow label="Due date" value={`${formatDate(invoice.due_date)}${cancelled || closed || invoice.status === "paid" ? "" : ` (${note.text})`}`} color={note.bad ? colors.danger : undefined} />
+				<DetailRow label="Due date" value={!invoice.due_date ? INVOICE_ON_DUE : `${formatDate(invoice.due_date)}${cancelled || closed || invoice.status === "paid" ? "" : ` (${note.text})`}`} color={note.bad ? colors.danger : undefined} />
 				{period ? <DetailRow label="Invoice period" value={period} /> : null}
 				{invoice.ref_number ? <DetailRow label="Ref number" value={invoice.ref_number} /> : null}
 				{invoice.attention ? <DetailRow label="Attn" value={invoice.attention} /> : null}

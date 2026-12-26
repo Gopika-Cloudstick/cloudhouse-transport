@@ -71,7 +71,10 @@ describe("invoice document", () => {
 		expect(page).toContain("Less: penalty -AED 1.00")
 		expect(page).not.toMatch(/less\s*:\s*less/i)
 	})
-	it("prints a due date on the invoice date as On receipt", () => expect(words(html({ due_date: "2026-12-01T00:00:00Z" }))).toContain("Invoice Due date : On receipt"))
+	it("prints the agreed due date, or Invoice on due when there is none", () => {
+		expect(words(html({ due_date: null }))).toContain("Invoice Due date : Invoice on due")
+		expect(words(html({ due_date: "2026-12-01T00:00:00Z" }))).not.toContain("Invoice on due")
+	})
 	it("lets only the item table grow to fill the page, never the totals", () => {
 		const page = html()
 		expect(page).toMatch(/<table class="items">[\s\S]*<tr class="fill">[\s\S]*<\/table>\s*<table class="totals">/)

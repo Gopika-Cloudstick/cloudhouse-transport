@@ -46,9 +46,10 @@ type InvoiceInput struct {
 	Items        []InvoiceItemInput      `json:"items"`
 }
 
-// invoiceDates holds the parsed dates of an invoice. The period is optional (nil when not given).
+// invoiceDates holds the parsed dates of an invoice. The due date and the period are optional (nil when not given).
 type invoiceDates struct {
-	Issue, Due           time.Time
+	Issue                time.Time
+	Due                  *time.Time
 	PeriodFrom, PeriodTo *time.Time
 }
 
@@ -66,14 +67,20 @@ func checkInvoiceInput(c echo.Context, input *InvoiceInput) (invoiceDates, strin
 		return dates, message
 	}
 	issue, issueErr := ParseDate(input.IssueDate)
-	due, dueErr := ParseDate(input.DueDate)
-	if issueErr != nil || dueErr != nil {
-		return dates, "Issue date and due date are mandatory"
+	if issueErr != nil {
+		return dates, "Issue date is mandatory"
 	}
-	if due.Before(issue) {
-		return dates, "Due date cannot be before the issue date"
+	dates.Issue = issue
+	if dueText := strings.TrimSpace(input.DueDate); dueText != "" {
+		due, dueErr := ParseDate(dueText)
+		if dueErr != nil {
+			return dates, "Enter a valid due date, or leave it empty"
+		}
+		if due.Before(issue) {
+			return dates, "Due date cannot be before the issue date"
+		}
+		dates.Due = &due
 	}
-	dates.Issue, dates.Due = issue, due
 	fromText, toText := strings.TrimSpace(input.PeriodFrom), strings.TrimSpace(input.PeriodTo)
 	if fromText != "" || toText != "" {
 		from, fromErr := ParseDate(fromText)

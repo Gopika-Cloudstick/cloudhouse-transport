@@ -1,18 +1,20 @@
 import { DEFAULT_LOCALE, resetLocale, setLocale, zoneOffsetMs } from "@/core/locale"
 import { moduleOn, PERMISSIONS, userCan } from "@/core/permissions"
 import { checkExpense } from "@/core/rules/expense-rules"
-import { checkInvoiceForm, dueNote, hasExtraDecimals, initialFormState, invoiceActions, statusLabel, toInvoicePayload, withIssueDate, withVat } from "@/core/rules/invoice-rules"
+import { checkInvoiceForm, dueLabel, dueNote, hasExtraDecimals, initialFormState, invoiceActions, statusLabel, toInvoicePayload, withIssueDate, withVat } from "@/core/rules/invoice-rules"
 import type { InvoiceFormState } from "@/core/rules/invoice-rules"
 import { checkPayment, defaultPaymentDate, paymentMath, runningBalances } from "@/core/rules/payment-rules"
 import { previewNumber } from "@/core/rules/settings-rules"
 import type { InvoiceStatus } from "@/core/types/invoice-types"
 import { addFiles } from "@/core/utils/attachments"
-import { invoiceFileName, whatsappNumber } from "@/core/utils/invoice-share"
+import { invoiceFileName, shareMessage, whatsappNumber } from "@/core/utils/invoice-share"
 import { bytesToBase64 } from "@/core/utils/base64"
 import { formatCompact, formatDateTime, formatMoney, todayInput, withCurrency } from "@/core/utils/format"
 import { amountInWords } from "@/core/utils/invoice-calc"
 import { toQueryString } from "@/core/utils/query"
 import { supportOutcome } from "@/features/settings/support-access-screen"
+
+import { makeInvoice } from "./fixtures/invoice"
 
 beforeAll(() => jest.useFakeTimers({ now: new Date("2026-12-15T21:30:00Z") }))
 afterAll(() => jest.useRealTimers())
@@ -24,8 +26,21 @@ const filled = (patch: Partial<InvoiceFormState> = {}): InvoiceFormState => {
 const messages = (state: InvoiceFormState) => checkInvoiceForm(state).map((problem) => problem.message)
 
 describe("invoice form", () => {
-	it("starts on today's date in Dubai, which is already the next day, due in 30 days", () => {
-		expect(filled()).toMatchObject({ issueDate: "2026-12-16", dueDate: "2027-01-15" })
+	it("starts on today's date in Dubai, which is already the next day, without a due date", () => {
+		expect(filled()).toMatchObject({ issueDate: "2026-12-16", dueDate: "" })
+	})
+	it("needs no due date, and sends none", () => {
+		expect(messages(filled({ dueDate: "" }))).toEqual([])
+		expect(toInvoicePayload(filled(), 3, 9).due_date).toBe("")
+	})
+	it("takes a due date from the invoice date on", () => {
+		expect(messages(filled({ dueDate: "2026-12-16" }))).toEqual([])
+		expect(messages(filled({ dueDate: "2026-12-15" }))).toEqual(["Due date cannot be before the issue date"])
+		expect(toInvoicePayload(filled({ dueDate: "2026-12-31" }), 3, 9).due_date).toBe("2026-12-31")
+	})
+	it("keeps an invoice's due date when editing, also when it has none", () => {
+		expect(initialFormState(makeInvoice({ due_date: "2026-12-31T00:00:00Z" }), true).dueDate).toBe("2026-12-31")
+		expect(initialFormState(makeInvoice({ due_date: null }), true).dueDate).toBe("")
 	})
 	it("accepts a complete form", () => expect(messages(filled())).toEqual([]))
 	it("needs one line", () => expect(messages(initialFormState(undefined, true))).toContain("Add at least one line with a description"))
@@ -49,7 +64,10 @@ describe("invoice form", () => {
 		expect(["1.125", "0.001", "10.999"].every(hasExtraDecimals)).toBe(true)
 		expect(["1", "1.5", "1.25", "1.500"].some(hasExtraDecimals)).toBe(false)
 	})
-	it("moves the due date along with a later invoice date", () => expect(withIssueDate(filled(), "2027-03-01").dueDate).toBe("2027-03-01"))
+	it("moves the due date along with a later invoice date", () => {
+		expect(withIssueDate(filled({ dueDate: "2027-01-15" }), "2027-03-01").dueDate).toBe("2027-03-01")
+		expect(withIssueDate(filled(), "2027-03-01").dueDate).toBe("")
+	})
 	it("sets every line's VAT when VAT is switched", () => {
 		const off = withVat(filled(), false)
 		expect(off.lines[0].tax_percent).toBe("0")
@@ -82,6 +100,12 @@ describe("what can be done with an invoice", () => {
 		expect(statusLabel("partial", true)).toBe("Overdue · partial")
 		expect(dueNote({ status: "unpaid", due_date: "2026-12-15" })).toEqual({ text: "1 day overdue", bad: true })
 		expect(dueNote({ status: "unpaid", due_date: "2026-12-16" }).text).toBe("Due today")
+		expect(dueNote({ status: "unpaid", due_date: null })).toEqual({ text: "Invoice on due", bad: false })
+		expect(dueNote({ status: "paid", due_date: null }).text).toBe(dueNote({ status: "paid", due_date: "2026-12-15" }).text)
+		expect(dueLabel({ due_date: null })).toBe("Invoice on due")
+		expect(shareMessage(makeInvoice({ due_date: null }), "Test")).toContain("Invoice on due")
+		expect(shareMessage(makeInvoice({ due_date: "2026-12-31T00:00:00Z" }), "Test")).toContain("Due date: 31 Dec 2026")
+		expect(dueLabel({ due_date: "2026-12-31" })).toBe("Due 31 Dec 2026")
 	})
 })
 

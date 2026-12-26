@@ -452,6 +452,24 @@ func staffDailyWork(t *testing.T, staff, staffToken, admin, adminToken string) {
 		"items": []map[string]interface{}{{"description": "Trip", "quantity": "1", "unit_price": "100", "discount_percent": "0", "tax_percent": "5"}}}
 	invoiceID := id(must("create invoice", call(t, "POST", staff+"/invoice", staffToken, invoice)))
 	invoice["notes"] = "edited"
+	// the due date is optional: empty is stored as none, and the invoice is then not overdue
+	for _, step := range []struct {
+		due  string
+		want interface{}
+	}{{"", nil}, {today, today + "T00:00:00Z"}, {"", nil}} {
+		invoice["due_date"] = step.due
+		must("set due date", call(t, "PATCH", staff+"/invoice/"+invoiceID+"/update", staffToken, invoice))
+		if got := must("open invoice", call(t, "GET", staff+"/invoice/"+invoiceID, staffToken, nil)); got["due_date"] != step.want || got["is_overdue"] != false {
+			t.Errorf("due date %q: got %v, overdue %v", step.due, got["due_date"], got["is_overdue"])
+		}
+	}
+	for _, wrong := range []string{"2000-01-01", "not a date"} {
+		invoice["due_date"] = wrong
+		if res := call(t, "PATCH", staff+"/invoice/"+invoiceID+"/update", staffToken, invoice); res.Status == 200 {
+			t.Errorf("due date %q was accepted", wrong)
+		}
+	}
+	invoice["due_date"] = ""
 	must("edit invoice", call(t, "PATCH", staff+"/invoice/"+invoiceID+"/update", staffToken, invoice))
 	must("record payment", call(t, "POST", staff+"/invoice/"+invoiceID+"/payment", staffToken, map[string]string{"amount": "40", "paid_on": today, "mode": "Cash"}))
 	opened := must("open invoice", call(t, "GET", staff+"/invoice/"+invoiceID, staffToken, nil))

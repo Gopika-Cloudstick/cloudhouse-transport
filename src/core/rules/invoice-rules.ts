@@ -1,6 +1,6 @@
 import { locale } from "@/core/locale"
 import type { Invoice, InvoicePayload, InvoiceStatus } from "@/core/types/invoice-types"
-import { addDays, daysUntil, toDateInput, todayInput } from "@/core/utils/format"
+import { daysUntil, formatDate, toDateInput, todayInput } from "@/core/utils/format"
 import { invoiceBalance } from "@/core/utils/invoice-balance"
 import { lineTotals, payableTotal, sumMoney } from "@/core/utils/invoice-calc"
 import type { LineValues } from "@/core/utils/invoice-calc"
@@ -24,6 +24,7 @@ export interface DeductionState {
 
 export interface InvoiceFormState {
 	issueDate: string
+	/** Empty when no due date was agreed with the customer. */
 	dueDate: string
 	periodFrom: string
 	periodTo: string
@@ -45,7 +46,7 @@ export function emptyLine(vatIncluded: boolean): LineState {
 export function initialFormState(invoice: Invoice | undefined, vatIncluded: boolean, defaultPaymentTerms = ""): InvoiceFormState {
 	return {
 		issueDate: invoice ? toDateInput(invoice.issue_date) : todayInput(),
-		dueDate: invoice ? toDateInput(invoice.due_date) : addDays(todayInput(), 30),
+		dueDate: invoice?.due_date ? toDateInput(invoice.due_date) : "",
 		periodFrom: invoice?.period_from ? toDateInput(invoice.period_from) : "",
 		periodTo: invoice?.period_to ? toDateInput(invoice.period_to) : "",
 		refNumber: invoice?.ref_number ?? "",
@@ -116,8 +117,7 @@ export function checkInvoiceForm(state: InvoiceFormState): FormProblem[] {
 	const items = lines.filter((line) => line.description.trim() !== "")
 	const totals = formTotals(state)
 	if (issueDate === "") add("dates", "Invoice date is required")
-	if (dueDate === "") add("dates", "Invoice due date is required")
-	else if (issueDate !== "" && dueDate < issueDate) add("dates", "Due date cannot be before the issue date")
+	if (dueDate !== "" && issueDate !== "" && dueDate < issueDate) add("dates", "Due date cannot be before the issue date")
 	if ((periodFrom === "") !== (periodTo === "")) add("period", "Enter both the start and the end of the invoice period")
 	else if (periodFrom && periodTo < periodFrom) add("period", "The invoice period cannot end before it starts")
 	lines.forEach((line, position) => {
@@ -200,10 +200,19 @@ export function invoiceActions(invoice: Pick<Invoice, "status" | "total" | "paid
 	}
 }
 
+/** Shown and printed wherever a due date would be, when none was agreed with the customer. */
+export const INVOICE_ON_DUE = "Invoice on due"
+
+/** "Due 31 Dec 2026", or "Invoice on due" without a due date. */
+export function dueLabel(invoice: Pick<Invoice, "due_date">): string {
+	return invoice.due_date ? `Due ${formatDate(invoice.due_date)}` : INVOICE_ON_DUE
+}
+
 export function dueNote(invoice: Pick<Invoice, "status" | "due_date">): { text: string; bad: boolean } {
 	if (invoice.status === "cancelled") return { text: "Cancelled", bad: false }
 	if (invoice.status === "closed") return { text: "Closed", bad: false }
 	if (invoice.status === "paid") return { text: "Settled", bad: false }
+	if (!invoice.due_date) return { text: INVOICE_ON_DUE, bad: false }
 	const days = daysUntil(invoice.due_date)
 	if (days < 0) return { text: `${-days} day${days === -1 ? "" : "s"} overdue`, bad: true }
 	if (days === 0) return { text: "Due today", bad: false }

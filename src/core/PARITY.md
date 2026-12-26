@@ -10,6 +10,7 @@ Source: `billing-app` at commit `e09d0cb`. Everything not listed here is meant t
 ## Saving
 - If the server's answer to a new record or payment is lost, the form cannot be sent again until the user has checked whether it was saved.
 - Switching VAT on an invoice that already has items asks for confirmation.
+- An invoice needs no due date, and none is filled in. Without one it reads "Invoice on due" everywhere and is never overdue. The web requires a date and fills in 30 days.
 - Settings forms close after saving. Signing out asks for confirmation.
 
 ## Screens
