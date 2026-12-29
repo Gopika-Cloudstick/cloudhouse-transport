@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage, withAuditReason } from "../../api/client"
-import type { BusinessDetail, ProvisionInput, ProvisionResult } from "../../api/types"
+import { APP_TYPE_LABEL, type AppType, type BusinessDetail, type ProvisionInput, type ProvisionResult } from "../../api/types"
 import { useSession } from "../../auth/session"
 import { WizardFrame, useWizardSteps, type WizardStepDef } from "../../kit/components/WizardFrame"
 import { ReviewRow } from "../../kit/components/ReviewRow"
@@ -52,6 +52,7 @@ const EMPTY: ProvisionInput = {
 	contact_phone: "",
 	address: "",
 	country: "AE",
+	app_type: "mobile",
 	currency: "AED",
 	timezone: "Asia/Dubai",
 	tax_label: "VAT",
@@ -99,6 +100,7 @@ function fromDetail(detail: BusinessDetail): ProvisionInput {
 		contact_phone: b.contact_phone,
 		address: b.address,
 		country: b.country,
+		app_type: b.app_type ?? "mobile",
 		currency: b.currency,
 		timezone: b.timezone,
 		tax_label: detail.settings.tax_label,
@@ -184,7 +186,7 @@ export function BusinessWizard({
 	}
 
 	// What an edit would change, so Save stays off until something did (as in the POS console's wizard).
-	const profileFor = () => ({ name: input.name.trim(), contact_name: input.contact_name, contact_email: input.contact_email.trim(), contact_phone: input.contact_phone, address: input.address, country: input.country })
+	const profileFor = () => ({ name: input.name.trim(), contact_name: input.contact_name, contact_email: input.contact_email.trim(), contact_phone: input.contact_phone, address: input.address, country: input.country, app_type: input.app_type })
 	const changes = (() => {
 		const logo = draft.logoFile !== null || draft.removeLogo
 		const looks = (d: BrandingDraft) => JSON.stringify({ ...d, logoFile: null, logoPreview: null, removeLogo: false })
@@ -193,7 +195,7 @@ export function BusinessWizard({
 		const p = profileFor()
 		const before = detail.modules.filter((m) => m.enabled).map((m) => m.key)
 		return {
-			profile: p.name !== b.name || p.contact_name !== b.contact_name || p.contact_email !== b.contact_email || p.contact_phone !== b.contact_phone || p.address !== b.address || p.country !== b.country,
+			profile: p.name !== b.name || p.contact_name !== b.contact_name || p.contact_email !== b.contact_email || p.contact_phone !== b.contact_phone || p.address !== b.address || p.country !== b.country || p.app_type !== (b.app_type ?? "mobile"),
 			locale: input.currency !== b.currency || input.timezone !== b.timezone,
 			modules: !!catalog.data && (modules.length !== before.length || modules.some((k) => !before.includes(k))),
 			logo,
@@ -345,6 +347,17 @@ export function BusinessWizard({
 					</div>
 					<div className="sa-grid-2">
 						<TextField label="Country" required maxLength={2} value={input.country} onChange={(e) => set("country", e.target.value.toUpperCase())} error={errors.country} hint="Two-letter code, e.g. AE" />
+						<KitSelectField
+							label="Works on"
+							required
+							value={input.app_type}
+							options={[
+								{ value: "mobile", label: "Mobile app" },
+								{ value: "web", label: "Website" },
+							]}
+							onChange={(v) => set("app_type", v as AppType)}
+							hint="Decides what Login as does: a website business is signed in on its website; a mobile business is shown in the real app."
+						/>
 						{isCreate && timeZoneField}
 						<KitSelectField
 							label="Currency"
@@ -442,6 +455,7 @@ export function BusinessWizard({
 					<dl className="sa-review">
 						<ReviewRow label="Business" value={`${input.name} (${input.code || slugify(input.name)})`} />
 						{isDemo && <ReviewRow label="Demo period" value={`${demoDays} day${demoDays === "1" ? "" : "s"}, then its users are blocked until it is extended or converted`} />}
+						<ReviewRow label="Works on" value={APP_TYPE_LABEL[input.app_type]} />
 						<ReviewRow label="Locale" value={`${input.country} · ${input.currency} · ${input.timezone}`} />
 						{isCreate && <ReviewRow label="Invoices" value={`${input.invoice_prefix}-YYYY-0001 · ${input.tax_label} / ${input.tax_id_label}`} />}
 						<ReviewRow label="Contact" value={[input.contact_name, input.contact_email, input.contact_phone].filter(Boolean).join(" · ")} />

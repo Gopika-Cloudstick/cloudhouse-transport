@@ -43,11 +43,15 @@ export interface Business {
 	purge_after: string | null
 	/** Production, or a demo that ends at demo_expires_at (its users are blocked after it). */
 	access_mode: AccessMode
+	/** How the business works: with the mobile app, or on the website. "Login as" follows it. */
+	app_type: AppType
 	demo_expires_at: string | null
 	created_at: string
 	updated_at: string
 }
 
+export type AppType = "mobile" | "web"
+export const APP_TYPE_LABEL: Record<AppType, string> = { mobile: "Mobile app", web: "Website" }
 export type AccessMode = "production" | "demo"
 
 export interface BusinessRow extends Business {
@@ -224,6 +228,7 @@ export interface ProvisionInput {
 	contact_phone: string
 	address: string
 	country: string
+	app_type: AppType
 	currency: string
 	timezone: string
 	tax_label: string

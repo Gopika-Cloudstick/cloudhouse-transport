@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
 import { toast } from "../../ui/toast"
-import type { Business, BusinessDetail, BusinessStatus, Subscription } from "../../api/types"
+import { APP_TYPE_LABEL, type Business, type BusinessDetail, type BusinessStatus, type Subscription } from "../../api/types"
 import { GrantChips } from "../../kit/components/GrantChips"
 import { BrandSwatches } from "../../kit/components/BrandSwatches"
 import { Stat } from "../../kit/components/Stat"
@@ -153,6 +153,7 @@ export function OverviewTab({ detail, onChange }: { detail: BusinessDetail; onCh
 						<Row label="Contact">{business.contact_name || "—"}</Row>
 						<Row label="Phone">{business.contact_phone || "—"}</Row>
 						<Row label="Email">{business.contact_email || "—"}</Row>
+						<Row label="Works on">{APP_TYPE_LABEL[business.app_type] ?? "Mobile app"}</Row>
 						<Row label="Country">{business.country || "—"}</Row>
 						<Row label="Currency · time zone">
 							{business.currency} · {business.timezone}

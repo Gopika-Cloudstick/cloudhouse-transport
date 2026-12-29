@@ -1,3 +1,4 @@
+import { Platform } from "react-native"
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister"
 import { persistQueryClient } from "@tanstack/react-query-persist-client"
 
@@ -109,9 +110,41 @@ async function wipe(): Promise<void> {
 	await sessionStorage.clear()
 }
 
-/** Runs once when the app opens: continues the saved session when there is one. */
-export async function startSession(): Promise<void> {
+/**
+ * In a browser, the console's "Login as" opens the app at an address like /#support_code=ABCD2345. The code is read once and
+ * removed from the address at once (it works only once, and must not stay in the history). Always null on a phone.
+ */
+function takeSupportCodeFromAddress(): string | null {
+	if (Platform.OS !== "web" || typeof window === "undefined") return null
+	const code = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("support_code")
+	if (code === null) return null
+	window.history.replaceState(null, "", window.location.pathname + window.location.search)
+	return code.trim() || null
+}
+
+let starting: Promise<void> | null = null
+
+/** Runs once when the app opens: signs in with a support code from the address (web), or continues the saved session. */
+export function startSession(): Promise<void> {
+	// two calls at once (a development double-run) share one start, so the one-time code is only used once
+	starting ??= begin().finally(() => {
+		starting = null
+	})
+	return starting
+}
+
+async function begin(): Promise<void> {
 	tokenHolder.setUnauthorizedHandler(expire)
+	const code = takeSupportCodeFromAddress()
+	if (code) {
+		try {
+			await signInWithSupportCode(code)
+			return
+		} catch {
+			// a spent or expired code: the normal sign-in screen follows
+			await sessionStorage.clear()
+		}
+	}
 	if (isFirstLaunch()) await sessionStorage.clear()
 	const saved = await sessionStorage.read()
 	if (!saved || saved.expiresAt <= Date.now()) {

@@ -1,5 +1,5 @@
 import * as Crypto from "expo-crypto"
-import * as SecureStore from "expo-secure-store"
+import * as SecureStore from "@/native/secure-store"
 import { createMMKV } from "@/native/mmkv"
 import type { MMKV } from "@/native/mmkv"
 

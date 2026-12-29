@@ -16,18 +16,29 @@ export function apiOrigin(apiUrl: string | undefined): string {
 	return url.origin
 }
 
-function contentSecurityPolicy(apiUrl: string | undefined): Plugin {
+/** The one other origin the console may frame: the app's web build, shown in the "Login as" phone preview. */
+export function previewOrigin(previewUrl: string | undefined): string {
+	const value = (previewUrl ?? "").trim()
+	if (value === "") return ""
+	const url = new URL(value)
+	if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(`VITE_APP_PREVIEW_URL must be an http(s) address, not ${value}`)
+	return url.origin
+}
+
+function contentSecurityPolicy(apiUrl: string | undefined, previewUrl: string | undefined, webUrl: string | undefined): Plugin {
 	const origin = apiOrigin(apiUrl)
+	const frames = [previewOrigin(previewUrl), previewOrigin(webUrl)].filter(Boolean).join(" ")
 	return {
 		name: "content-security-policy",
-		transformIndexHtml: (html) => html.replace("%API_ORIGIN%", origin).replace("'self' ;", "'self';"),
+		transformIndexHtml: (html) => html.replace("%API_ORIGIN%", origin).replace(/%PREVIEW_ORIGIN%/g, frames).replace(/'self'\s+;/g, "'self';").replace(/(https?:\/\/\S+)\s+;/g, "$1;"),
 	}
 }
 
 export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, process.cwd(), "")
 	return {
-		plugins: [react(), contentSecurityPolicy(env.VITE_API_URL)],
+		// development: the app's web build runs on Expo's default web port unless VITE_APP_PREVIEW_URL says otherwise
+		plugins: [react(), contentSecurityPolicy(env.VITE_API_URL, env.VITE_APP_PREVIEW_URL ?? (mode === "development" ? "http://localhost:8081" : ""), env.VITE_BUSINESS_WEB_URL ?? (mode === "development" ? "http://localhost:5174" : ""))],
 		server: {
 			port: 5173,
 			proxy: { "/api": { target: env.VITE_PROXY_TARGET || "http://localhost:8095", changeOrigin: true } },

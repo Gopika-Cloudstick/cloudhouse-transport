@@ -20,10 +20,16 @@ import { colors } from "@/theme/theme"
 import { ConfirmHost, ToastHost } from "@/ui/hosts"
 import { Screen, StateMessage } from "@/ui/layout"
 import { OverlayHost } from "@/ui/overlay"
+import { PhoneFrame, wantsPhoneFrame } from "@/ui/phone-frame"
 
 void SplashScreen.preventAutoHideAsync()
 
+/** In a desktop browser (the console's "Login as" window) the app is shown as a phone; everywhere else it is the app itself. */
 export default function RootLayout() {
+	return wantsPhoneFrame() ? <PhoneFrame /> : <AppRoot />
+}
+
+function AppRoot() {
 	const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, SpaceGrotesk_500Medium, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold })
 	return (
 		<GestureHandlerRootView style={{ flex: 1 }}>

@@ -53,7 +53,7 @@ func businessNotFound(c echo.Context) error {
 const businessListSelect = `businesses.id, businesses.name, businesses.code, businesses.status, businesses.status_reason,
 	businesses.status_changed_at, businesses.contact_name, businesses.contact_email, businesses.contact_phone, businesses.address,
 	businesses.country, businesses.currency, businesses.timezone, businesses.logo_updated_at, businesses.deletion_requested_at,
-	businesses.purge_after, businesses.access_mode, businesses.demo_expires_at, businesses.created_at, businesses.updated_at,
+	businesses.purge_after, businesses.access_mode, businesses.app_type, businesses.demo_expires_at, businesses.created_at, businesses.updated_at,
 	EXISTS (SELECT 1 FROM business_subscriptions s WHERE s.business_id = businesses.id) AS subscribed,
 	(SELECT s.period_end FROM business_subscriptions s WHERE s.business_id = businesses.id) AS subscription_period_end,
 	COALESCE((SELECT s.price FROM business_subscriptions s WHERE s.business_id = businesses.id), 0) AS subscription_price,
@@ -207,6 +207,9 @@ func UpdateBusiness(c echo.Context) error {
 	changes := map[string]interface{}{
 		"name": input.Name, "contact_name": input.ContactName, "contact_email": input.ContactEmail,
 		"contact_phone": input.ContactPhone, "address": input.Address, "country": input.Country, "updated_at": time.Now().UTC(),
+	}
+	if input.AppType != "" {
+		changes["app_type"] = input.AppType
 	}
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&models.Business{}).Where("id = ?", business.ID).Updates(changes).Error; err != nil { // scope: the business row itself

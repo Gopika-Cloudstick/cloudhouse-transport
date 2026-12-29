@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
 import { toast } from "../../ui/toast"
-import type { SupportSession } from "../../api/types"
+import type { AppType, SupportSession } from "../../api/types"
 import { useSession } from "../../auth/session"
 import { Alert, EmptyState, ErrorState, Loading } from "../../ui/Feedback"
 import { Button } from "../../ui/Form"
@@ -109,7 +109,7 @@ export function SupportSessionsTable({ businessId, openOnly = false }: { busines
 }
 
 /** The Support access tab of a business. Login-as is possible only while the business is active. */
-export function SupportTab({ businessId, active }: { businessId: number; active: boolean }) {
+export function SupportTab({ businessId, active, appType = "mobile" }: { businessId: number; active: boolean; appType?: AppType }) {
 	const [open, setOpen] = useState(false)
 	return (
 		<div className="sa-panel">
@@ -125,7 +125,7 @@ export function SupportTab({ businessId, active }: { businessId: number; active:
 			</p>
 			{!active && <Alert kind="info">Login-as is only possible while the business is active.</Alert>}
 			<SupportSessionsTable businessId={businessId} />
-			{open && <LoginAsDialog businessId={businessId} onClose={() => setOpen(false)} />}
+			{open && <LoginAsDialog businessId={businessId} appType={appType} onClose={() => setOpen(false)} />}
 		</div>
 	)
 }

@@ -6,7 +6,6 @@ import { platformApi } from "../api/platform"
 import { useSession } from "../auth/session"
 import { SuperAdminIcon } from "../kit/components/SuperAdminIcon"
 import type { IconName } from "../kit/types/dashboard-types"
-import { SupportBanner } from "../pages/support/SupportSessions"
 import { BusinessWizard, type DemoStart, type WizardStep } from "../pages/business/BusinessWizard"
 import type { BusinessDetail } from "../api/types"
 
@@ -154,7 +153,6 @@ export function Shell() {
 					</div>
 				</header>
 
-				<SupportBanner />
 
 				{onDetail && <div ref={setDetailBar} className="sa-detail-bar" />}
 

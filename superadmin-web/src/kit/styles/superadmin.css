@@ -2332,3 +2332,4 @@
 /* The business search box, the same wherever the list toolbar sits (a page toolbar or the ERP header slot). */
 input.sa-search { font: inherit; font-size: 13.5px; padding: 9px 11px; width: 220px; min-width: 220px; border: 1px solid var(--sa-line); border-radius: var(--sa-radius-sm); background: var(--sa-card); color: var(--sa-ink); box-sizing: border-box; height: 36px; }
 input.sa-search:focus { outline: none; border-color: var(--sa-brand); box-shadow: var(--sa-ring); }
+

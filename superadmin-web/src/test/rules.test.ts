@@ -15,7 +15,7 @@ const base: ProvisionInput = {
 	contact_email: "",
 	contact_phone: "",
 	address: "",
-	country: "AE",
+	country: "AE", app_type: "mobile",
 	currency: "AED",
 	timezone: "Asia/Dubai",
 	tax_label: "VAT",
