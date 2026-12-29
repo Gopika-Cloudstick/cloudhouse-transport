@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { StyleSheet, View } from "react-native"
+import { Platform, StyleSheet, View } from "react-native"
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { confirmAction } from "@/core/utils/confirm"
@@ -27,7 +27,10 @@ async function endSupport(): Promise<void> {
  * subscription is past due (optional billing pack). Screens below get the banners' place as their top edge.
  */
 export function SupportFrame({ children }: { children: ReactNode }) {
-	const support = useAppSelector((state) => state.auth.user?.impersonation ?? null)
+	// On a phone there is no way to hide it. The browser window is the console's own "Login as" preview, opened by the
+	// support person themselves, so it shows the app as the business sees it, without the banner.
+	const impersonation = useAppSelector((state) => state.auth.user?.impersonation ?? null)
+	const support = Platform.OS === "web" ? null : impersonation
 	const subscription = useAppSelector((state) => state.auth.user?.subscription ?? null)
 	const name = useAppSelector((state) => state.auth.user?.name ?? "")
 	const insets = useSafeAreaInsets()

@@ -1,5 +1,5 @@
 import Constants, { ExecutionEnvironment } from "expo-constants"
-import { TurboModuleRegistry } from "react-native"
+import { Platform, TurboModuleRegistry } from "react-native"
 
 const inTests = process.env.JEST_WORKER_ID !== undefined
 const expoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient || Constants.appOwnership === "expo"
@@ -10,6 +10,8 @@ const expoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClie
  */
 export function hasNativeModule(name: string): boolean {
 	if (inTests) return true
+	// a browser has no native modules: the stand-ins are used (memory only)
+	if (Platform.OS === "web") return false
 	if (expoGo) return false
 	return TurboModuleRegistry.get(name) != null
 }

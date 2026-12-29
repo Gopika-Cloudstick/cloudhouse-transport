@@ -11,6 +11,7 @@ import { RequireAuth } from "../auth/RequireAuth"
 import { ConfirmWithReason } from "../ui/Dialogs"
 import type { BusinessDetail, SupportSession } from "../api/types"
 import { LoginAsDialog } from "../pages/support/LoginAsDialog"
+import { launchSrc } from "../pages/support/launch"
 import { SupportBanner, SupportSessionsTable } from "../pages/support/SupportSessions"
 import { writeSession } from "../auth/storage"
 import { DangerTab, confirmable, deletionProblems } from "../pages/business/DangerTab"
@@ -374,7 +375,7 @@ describe("login-as", () => {
 	it("is POS's window: one Login as per person, nothing else to fill in, then the code for the app", async () => {
 		api.users.mockResolvedValue([member(10, "Test Staff", "mechanic"), member(11, "Gone Staff", "mechanic", false), member(9, "Owner", "mechanic")])
 		api.loginAs.mockResolvedValue({ session: supportRow({ state: "pending", started_at: null }), code: "ABCD2345", code_expires_at: new Date(Date.now() + 120_000).toISOString() })
-		renderPage(<LoginAsDialog businessId={7} businessName="Gulf Haulage LLC" onClose={() => {}} />)
+		renderPage(<LoginAsDialog businessId={7} businessName="Gulf Haulage LLC" launchUrl="" onClose={() => {}} />)
 		expect(screen.getByRole("heading", { name: "Login as — Gulf Haulage LLC" })).toBeInTheDocument()
 		const buttons = await screen.findAllByRole("button", { name: "Login as" })
 		// everyone is Staff, listed by name with no admin chip; a deactivated person cannot be picked
@@ -391,10 +392,54 @@ describe("login-as", () => {
 		expect(screen.getByRole("timer")).toHaveTextContent(/works once/)
 		expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
 	})
+	const launchWith = async (appType: "mobile" | "web", url: string, reachableApp = true) => {
+		api.users.mockResolvedValue([member(9, "Owner", "mechanic")])
+		api.loginAs.mockResolvedValue({ session: supportRow({ state: "pending", started_at: null }), code: "ABCD2345", code_expires_at: new Date(Date.now() + 120_000).toISOString() })
+		api.endSupportSession.mockResolvedValue({})
+		const win = { location: { href: "" }, close: vi.fn(), focus: vi.fn(), closed: false, opener: {} }
+		const open = vi.spyOn(window, "open").mockReturnValue(win as unknown as Window)
+		vi.stubGlobal("fetch", vi.fn(() => (reachableApp ? Promise.resolve({}) : Promise.reject(new TypeError("refused")))))
+		const onClose = vi.fn()
+		renderPage(<LoginAsDialog businessId={7} businessName="Gulf Haulage LLC" appType={appType} launchUrl={url} onClose={onClose} />)
+		await userEvent.click(await screen.findByRole("button", { name: "Login as" }))
+		return { win, open, onClose }
+	}
+	it("a mobile business opens the real app in its own phone-sized window, signed in with the code, and closes the dialog", async () => {
+		const { win, open, onClose } = await launchWith("mobile", "http://localhost:8081")
+		await waitFor(() => expect(win.location.href).toBe("http://localhost:8081/#support_code=ABCD2345"))
+		expect(open).toHaveBeenCalledWith("about:blank", "ch-support-7", expect.stringContaining("width=470"))
+		await waitFor(() => expect(onClose).toHaveBeenCalled())
+		// no extra message, and the code is never shown on the console
+		expect(screen.queryByLabelText("One-time code")).not.toBeInTheDocument()
+	})
+	it("a website business opens its website in a new tab, signed in with the code", async () => {
+		const { win, open, onClose } = await launchWith("web", "https://seamens.example.com")
+		await waitFor(() => expect(win.location.href).toBe("https://seamens.example.com/support-login#support_code=ABCD2345"))
+		expect(open).toHaveBeenCalledWith("about:blank", "ch-support-7", undefined)
+		await waitFor(() => expect(onClose).toHaveBeenCalled())
+	})
+	it("ends the support session when the opened window is closed", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		const { win } = await launchWith("web", "https://seamens.example.com")
+		await waitFor(() => expect(win.location.href).toContain("support_code"))
+		win.closed = true
+		await vi.advanceTimersByTimeAsync(1500)
+		expect(api.endSupportSession).toHaveBeenCalledWith(41)
+		vi.useRealTimers()
+	})
+	it("when the app is not running, closes the window and gives the one-time code instead", async () => {
+		const { win } = await launchWith("mobile", "http://localhost:8081", false)
+		expect(await screen.findByLabelText("One-time code")).toHaveTextContent("ABCD2345")
+		expect(win.close).toHaveBeenCalled()
+		expect(screen.getByText(/is not running at http:\/\/localhost:8081/)).toBeInTheDocument()
+	})
+	it("builds the preview address with the code in the fragment, never in the query", () => {
+		expect(launchSrc("https://app.example.com/", "A B/C")).toBe("https://app.example.com/#support_code=A%20B%2FC")
+	})
 	it("shows the server's refusal and keeps the list", async () => {
 		api.users.mockResolvedValue([member(9, "Owner", "mechanic")])
 		api.loginAs.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { error: "Login-as is only possible for an active business" } } })
-		renderPage(<LoginAsDialog businessId={7} onClose={() => {}} />)
+		renderPage(<LoginAsDialog businessId={7} launchUrl="" onClose={() => {}} />)
 		await userEvent.click(await screen.findByRole("button", { name: "Login as" }))
 		expect(await screen.findByText("Login-as is only possible for an active business")).toBeInTheDocument()
 		expect(screen.getByRole("button", { name: "Login as" })).toBeEnabled()

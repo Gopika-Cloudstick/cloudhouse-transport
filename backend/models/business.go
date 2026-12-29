@@ -16,6 +16,12 @@ const (
 	AccessDemo       = "demo"
 )
 
+// App types: where a business uses CloudHouse Transport.
+const (
+	AppMobile = "mobile"
+	AppWeb    = "web"
+)
+
 // Business is one transport company using the app. Every record a business owns carries its BusinessID.
 type Business struct {
 	ID              uint       `json:"id" gorm:"primaryKey"`
@@ -39,6 +45,8 @@ type Business struct {
 	DeletionRequestedAt *time.Time `json:"deletion_requested_at"`
 	PurgeAfter          *time.Time `json:"purge_after"`
 	AccessMode          string     `json:"access_mode" gorm:"default:production"`
+	// AppType is how the business works: AppMobile (the app) or AppWeb (the website). Login-as follows it.
+	AppType             string     `json:"app_type" gorm:"default:mobile"`
 	DemoExpiresAt       *time.Time `json:"demo_expires_at"`
 	CreatedByAdmin      *uint      `json:"-"`
 	CreatedAt           time.Time  `json:"created_at"`

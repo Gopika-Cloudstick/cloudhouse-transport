@@ -34,7 +34,7 @@ export function BusinessesPage() {
 	const { openWizard } = useShell()
 	const { features } = useSession()
 	const [mode, setMode] = useState<AccessMode>("production")
-	const [status, setStatus] = useState("current")
+	const [status, setStatus] = useState("all")
 	const [search, setSearch] = useState("")
 	const [applied, setApplied] = useState("")
 	const [page, setPage] = useState(1)

@@ -36,6 +36,8 @@ type BusinessDetailsInput struct {
 	ContactPhone string `json:"contact_phone"`
 	Address      string `json:"address"`
 	Country      string `json:"country"`
+	// AppType: "mobile" or "web" (empty keeps the current one on update, and means mobile on create).
+	AppType string `json:"app_type"`
 }
 
 // ProvisionInput creates a business with its first staff member.
@@ -76,6 +78,13 @@ func cleanBusinessDetails(input *BusinessDetailsInput, creating bool) string {
 	input.ContactPhone = strings.TrimSpace(input.ContactPhone)
 	input.Address = strings.TrimSpace(input.Address)
 	input.Country = strings.ToUpper(strings.TrimSpace(input.Country))
+	input.AppType = strings.ToLower(strings.TrimSpace(input.AppType))
+	if input.AppType == "" && creating {
+		input.AppType = models.AppMobile
+	}
+	if input.AppType != "" && input.AppType != models.AppMobile && input.AppType != models.AppWeb {
+		return "Choose mobile app or website"
+	}
 	if input.Name == "" {
 		return "Business name is mandatory"
 	}
@@ -206,7 +215,7 @@ func provisionBusiness(c echo.Context, input ProvisionInput) (ProvisionResult, e
 		business := models.Business{
 			Name: input.Name, Code: input.Code, Status: models.BusinessActive, ContactName: input.ContactName,
 			ContactEmail: input.ContactEmail, ContactPhone: input.ContactPhone, Address: input.Address, Country: input.Country,
-			Currency: input.Currency, Timezone: input.Timezone, AccessMode: models.AccessProduction, Brand: input.Brand,
+			Currency: input.Currency, Timezone: input.Timezone, AccessMode: models.AccessProduction, AppType: input.AppType, Brand: input.Brand,
 		}
 		if input.DemoDays != nil {
 			end := demoEnd(time.Now(), *input.DemoDays)

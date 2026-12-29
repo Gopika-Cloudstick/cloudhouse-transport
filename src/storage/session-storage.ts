@@ -1,4 +1,4 @@
-import * as SecureStore from "expo-secure-store"
+import * as SecureStore from "@/native/secure-store"
 
 import type { AuthUser } from "@/core/types/auth-types"
 

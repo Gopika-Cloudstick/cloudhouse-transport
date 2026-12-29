@@ -155,7 +155,7 @@ export function BusinessDetailPage() {
 			<div role="tabpanel" className="sa-detail-panel">
 				{tab === "overview" && <OverviewTab detail={detail} onChange={change} />}
 				{tab === "users" && <UsersTab businessId={id} />}
-				{tab === "support" && <SupportTab businessId={id} active={supportOpen} />}
+				{tab === "support" && <SupportTab businessId={id} active={supportOpen} appType={business.app_type} />}
 				{tab === "activity" && <BusinessActivity businessId={id} />}
 			</div>
 
@@ -187,7 +187,7 @@ export function BusinessDetailPage() {
 					onDone={() => openTab("overview")}
 				/>
 			)}
-			{loginAs && <LoginAsDialog businessId={id} businessName={business.name} onClose={() => setLoginAs(false)} />}
+			{loginAs && <LoginAsDialog businessId={id} businessName={business.name} appType={business.app_type} onClose={() => setLoginAs(false)} />}
 			{features && <FeaturesDialog business={business} modules={detail.modules} onClose={() => setFeatures(false)} />}
 			{demoDialog === "extend" && <ExtendDemoDialog business={business} onClose={() => setDemoDialog(null)} />}
 			{rebuilding && <RebuildDialog business={{ id: business.id, name: business.name, code: business.code }} onClose={() => setRebuilding(false)} />}
