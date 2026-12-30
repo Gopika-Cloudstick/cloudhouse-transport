@@ -443,18 +443,6 @@ ol.steps li {
 	color: var(--sa-red);
 	border-color: #fff;
 }
-.support-code {
-	font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-	font-size: 32px;
-	letter-spacing: 6px;
-	font-weight: 700;
-	text-align: center;
-	padding: 14px;
-	border: 2px dashed var(--sa-red);
-	border-radius: var(--sa-radius);
-	margin: 10px 0;
-	user-select: all;
-}
 
 /* The top bar's user: a link to My account. */
 .sa-topbar-user {

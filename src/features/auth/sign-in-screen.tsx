@@ -1,9 +1,8 @@
 import { Image } from "expo-image"
 import { useEffect, useRef, useState } from "react"
 import type { ComponentRef } from "react"
-import { Keyboard, StyleSheet, TextInput, useWindowDimensions, View } from "react-native"
-import { KeyboardAwareScrollView, KeyboardEvents } from "react-native-keyboard-controller"
-import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller"
+import { Keyboard, LayoutAnimation, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native"
+import { KeyboardAvoidingView, KeyboardEvents } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg"
 
@@ -28,16 +27,12 @@ const FEATURES: { icon: IconName; label: string }[] = [
 
 const HEAD_TOP = 24
 const HEAD_BOTTOM = 36
+const HEAD_TOP_COMPACT = 12
+const HEAD_BOTTOM_COMPACT = 16
 const SHEET_TOP = 32
 const SHEET_BOTTOM = 28
-/** Space kept between the Sign in button and the keyboard. */
-const KEYBOARD_GAP = 16
-/** Room kept under the focused field until the form has been measured. */
-const FALLBACK_ROOM = 110
-/** The page is this much shorter than the window only when Android has shrunk it for the keyboard; the system bars take less. */
-const SHRUNK_BY = 120
-/** Room for the label above a text box. */
-const LABEL_ROOM = 30
+/** Below this window height (landscape, very small phone) the header is always the slim bar. */
+const SHORT_WINDOW = 600
 
 type Input = ComponentRef<typeof TextInput>
 
@@ -63,14 +58,31 @@ function Backdrop({ height }: { height: number }) {
 	)
 }
 
+/** True from the moment the keyboard starts to open until it starts to close. */
+function useKeyboardOpen(): boolean {
+	const [open, setOpen] = useState(false)
+	useEffect(() => {
+		const change = (next: boolean) => {
+			LayoutAnimation.configureNext(LayoutAnimation.create(200, "easeInEaseOut", "opacity"))
+			setOpen(next)
+		}
+		// the library reports the start of the movement; React Native's own events cover a phone where the library is silent
+		const subscriptions = [
+			KeyboardEvents.addListener("keyboardWillShow", () => change(true)),
+			KeyboardEvents.addListener("keyboardWillHide", () => change(false)),
+			Keyboard.addListener("keyboardDidShow", () => change(true)),
+			Keyboard.addListener("keyboardDidHide", () => change(false)),
+		]
+		return () => subscriptions.forEach((subscription) => subscription.remove())
+	}, [])
+	return open
+}
+
 /**
- * The brand header on top, then a white sheet that fills the rest of the screen. When everything fits, nothing scrolls;
- * on a short screen, with large text or with the keyboard open, the page scrolls so the focused field stays in view.
+ * The brand header on top, then a white sheet that fills the rest of the screen.
  *
- * Keyboard: the scroll view keeps `bottomOffset` free between the focused text box and the keyboard. That is set to the
- * distance from the focused box down to the Sign in button, so the button stays above the keyboard as well.
- * On some phones the keyboard library is not running and Android shrinks the page for the keyboard instead, which only
- * brings the text box into view. So once the keyboard is up, the page scrolls to the exact place itself (see `covered`).
+ * Keyboard: the header is outside the scroll view, so it can never move under the status bar. While the keyboard is open it
+ * shrinks to a slim bar, the page ends at the top of the keyboard and only the form inside the sheet can scroll.
  *
  * `again`: the session ended while the app was open. Signing in as the same user returns to the open form.
  */
@@ -85,39 +97,21 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 	const [busy, setBusy] = useState(false)
 	const emailInput = useRef<Input>(null)
 	const passwordInput = useRef<Input>(null)
-	const [headerHeight, setHeaderHeight] = useState(0)
 
-	// The page must not scroll when the keyboard is closed. Heights from onLayout: if the header with its tagline and
-	// chips plus the form do not fit on the screen (small phone, large text, an error shown), the tagline and chips go.
-	// Each part is measured on its own, so hiding them does not change the sums and the choice cannot flip back and forth.
-	const [viewport, setViewport] = useState(0)
+	// With the keyboard closed nothing should need scrolling: if the header with its tagline and chips plus the form do not
+	// fit on the screen (small phone, large text, an error shown), the tagline and chips go. Each part is measured on its own,
+	// so hiding them does not change the sums and the choice cannot flip back and forth.
+	const keyboardOpen = useKeyboardOpen()
+	const compact = keyboardOpen || window.height < SHORT_WINDOW
+	// tallest page seen at this width: a window that Android shrinks for the keyboard must not change the choice
+	const [page, setPage] = useState({ width: 0, height: 0 })
+	const [headerHeight, setHeaderHeight] = useState(0)
 	const [brandBottom, setBrandBottom] = useState(0)
 	const [extrasHeight, setExtrasHeight] = useState(0)
 	const [formHeight, setFormHeight] = useState(0)
 	const sheetHeight = SHEET_TOP + formHeight + insets.bottom + SHEET_BOTTOM
-	const measured = viewport > 0 && brandBottom > 0 && extrasHeight > 0 && formHeight > 0
-	const showExtras = !measured || brandBottom + extrasHeight + HEAD_BOTTOM + sheetHeight <= viewport
-
-	// bottoms of the focused text box and of the Sign in button, both inside the form column
-	const column = useRef<ComponentRef<typeof View>>(null)
-	const focused = useRef<"email" | "password">("email")
-	const [inputBottom, setInputBottom] = useState(0)
-	const [inputHeight, setInputHeight] = useState(0)
-	const [buttonBottom, setButtonBottom] = useState(0)
-	const measureFocused = () => {
-		const input = focused.current === "email" ? emailInput.current : passwordInput.current
-		if (!input || !column.current) return
-		input.measureLayout(column.current, (_x, y, _width, height) => {
-			setInputBottom(y + height)
-			setInputHeight(height)
-		})
-	}
-	const focus = (which: "email" | "password") => {
-		focused.current = which
-		measureFocused()
-	}
-	// no more than 30% of the screen: on a small phone the focused field must not be pushed up out of view
-	const keepBelow = inputBottom > 0 && buttonBottom > 0 ? Math.min(Math.max(KEYBOARD_GAP, buttonBottom - inputBottom + KEYBOARD_GAP), window.height * 0.3) : FALLBACK_ROOM
+	const measured = page.height > 0 && brandBottom > 0 && extrasHeight > 0 && formHeight > 0
+	const showExtras = !measured || brandBottom + extrasHeight + HEAD_BOTTOM + sheetHeight <= page.height
 
 	// CloudHouse support signs in with a one-time code from the platform console instead of a password
 	const [supportMode, setSupportMode] = useState(false)
@@ -140,30 +134,6 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 		}
 	}
 
-	const scroll = useRef<KeyboardAwareScrollViewRef>(null)
-	const [pageHeight, setPageHeight] = useState(0)
-	/** Where the open keyboard starts on the screen; null while it is closed. */
-	const [keyboardTop, setKeyboardTop] = useState<number | null>(null)
-	useEffect(() => {
-		// the library's events, not React Native's: those come when the keyboard starts to open, and the library scrolls after them
-		const shown = KeyboardEvents.addListener("keyboardDidShow", (event) => setKeyboardTop(Keyboard.metrics()?.screenY ?? window.height - event.height))
-		const hidden = KeyboardEvents.addListener("keyboardDidHide", () => setKeyboardTop(null))
-		return () => {
-			shown.remove()
-			hidden.remove()
-		}
-	}, [window.height])
-	const covered = keyboardTop !== null || (pageHeight > 0 && window.height - pageHeight > SHRUNK_BY)
-	const visibleHeight = keyboardTop === null ? pageHeight : Math.min(pageHeight, keyboardTop)
-	// far enough to show the button, but never so far that the focused box and its label leave the top
-	const formTop = headerHeight + SHEET_TOP
-	const showButton = formTop + (buttonBottom > 0 ? buttonBottom + KEYBOARD_GAP : inputBottom + FALLBACK_ROOM) - visibleHeight
-	const scrollTarget = Math.min(showButton, formTop + inputBottom - inputHeight - LABEL_ROOM - insets.top)
-	// the measured places are those of the password form; the support code form has its own fields
-	useEffect(() => {
-		if (!supportMode && covered && inputBottom > 0) scroll.current?.scrollTo({ y: Math.max(0, scrollTarget), animated: true })
-	}, [supportMode, covered, inputBottom, scrollTarget])
-
 	const submit = async () => {
 		if (busy) return
 		const found = collectErrors<"email" | "password">({ email: emailError(email, true), password: password === "" ? "Password is required" : "" })
@@ -180,63 +150,77 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 		}
 	}
 
+	const logo = (
+		<View style={[styles.logoTile, compact && styles.logoTileSmall]}>
+			<Image source={require("../../../assets/logo.png")} style={[styles.logo, compact && styles.logoSmall]} contentFit="contain" accessibilityLabel="Cloudhouse Transport logo" />
+		</View>
+	)
+
 	return (
-		<View style={styles.page}>
-			<KeyboardAwareScrollView
-				ref={scroll}
-				testID="sign-in-scroll"
-				style={styles.scroll}
-				contentContainerStyle={styles.content}
-				bottomOffset={keepBelow}
-				showsVerticalScrollIndicator={false}
-				bounces={false}
-				overScrollMode="never"
-				keyboardShouldPersistTaps="handled"
-				// tallest seen: should the window ever shrink for the keyboard, the header must not change while typing
-				onLayout={(event) => {
-					const height = event.nativeEvent.layout.height
-					setViewport((current) => Math.max(current, height))
-					setPageHeight(height)
-				}}
-			>
-				{/* the gradient sits under the header and the sheet's rounded corners, and scrolls with them */}
+		<View
+			testID="sign-in-page"
+			style={styles.page}
+			onLayout={(event) => {
+				const { width, height } = event.nativeEvent.layout
+				setPage((current) => ({ width, height: current.width === width ? Math.max(current.height, height) : height }))
+			}}
+		>
+			<KeyboardAvoidingView behavior="padding" style={styles.fill}>
+				{/* the gradient sits under the header and the sheet's rounded corners */}
 				<Backdrop height={headerHeight + 32} />
-				<View style={[styles.width, styles.head, { paddingTop: insets.top + HEAD_TOP }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
-					<View
-						testID="sign-in-brand"
-						onLayout={(event) => {
-							const { y, height } = event.nativeEvent.layout
-							setBrandBottom(y + height)
-						}}
-					>
-						<View style={styles.logoTile}>
-							<Image source={require("../../../assets/logo.png")} style={styles.logo} contentFit="contain" accessibilityLabel="Cloudhouse Transport logo" />
-						</View>
-						<Txt accessibilityRole="header" maxFontSizeMultiplier={1.2} color={colors.accentLight} style={styles.name}>
-							{"Billing, made\neffortless."}
-						</Txt>
-					</View>
-					{showExtras ? (
-						<View testID="sign-in-extras" onLayout={(event) => setExtrasHeight(event.nativeEvent.layout.height)}>
-							<Txt color={colors.onInkMuted} style={styles.tagline}>
-								Invoices, payments and expenses for your transport business, in one place.
+				<View style={[styles.width, styles.head, compact && styles.headCompact, { paddingTop: insets.top + (compact ? HEAD_TOP_COMPACT : HEAD_TOP) }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
+					{compact ? (
+						<View testID="sign-in-brand-compact" style={styles.brandRow}>
+							{logo}
+							<Txt accessibilityRole="header" maxFontSizeMultiplier={1.2} numberOfLines={1} color={colors.accentLight} style={styles.nameSmall}>
+								Billing, made effortless.
 							</Txt>
-							<View style={styles.features}>
-								{FEATURES.map((feature) => (
-									<View key={feature.label} style={styles.feature}>
-										<Icon name={feature.icon} size={14} color={colors.onInkText} />
-										<Txt v="caption" color={colors.onInkText}>
-											{feature.label}
-										</Txt>
-									</View>
-								))}
-							</View>
 						</View>
-					) : null}
+					) : (
+						<>
+							<View
+								testID="sign-in-brand"
+								onLayout={(event) => {
+									const { y, height } = event.nativeEvent.layout
+									setBrandBottom(y + height)
+								}}
+							>
+								{logo}
+								<Txt accessibilityRole="header" maxFontSizeMultiplier={1.2} color={colors.accentLight} style={styles.name}>
+									{"Billing, made\neffortless."}
+								</Txt>
+							</View>
+							{showExtras ? (
+								<View testID="sign-in-extras" onLayout={(event) => setExtrasHeight(event.nativeEvent.layout.height)}>
+									<Txt color={colors.onInkMuted} style={styles.tagline}>
+										Invoices, payments and expenses for your transport business, in one place.
+									</Txt>
+									<View style={styles.features}>
+										{FEATURES.map((feature) => (
+											<View key={feature.label} style={styles.feature}>
+												<Icon name={feature.icon} size={14} color={colors.onInkText} />
+												<Txt v="caption" color={colors.onInkText}>
+													{feature.label}
+												</Txt>
+											</View>
+										))}
+									</View>
+								</View>
+							) : null}
+						</>
+					)}
 				</View>
 
-				<View style={[styles.sheet, { paddingBottom: insets.bottom + SHEET_BOTTOM }]}>
-					<View ref={column} testID="sign-in-form" collapsable={false} style={styles.width} onLayout={(event) => setFormHeight(event.nativeEvent.layout.height)}>
+				<View style={styles.sheet}>
+					<ScrollView
+						testID="sign-in-scroll"
+						contentContainerStyle={[styles.content, { paddingBottom: (keyboardOpen ? 0 : insets.bottom) + SHEET_BOTTOM }]}
+						showsVerticalScrollIndicator={false}
+						bounces={false}
+						overScrollMode="never"
+						keyboardShouldPersistTaps="handled"
+					>
+					<View testID="sign-in-form" style={styles.width} onLayout={(event) => setFormHeight(event.nativeEvent.layout.height)}>
 						<Txt v="sheetTitle" style={{ fontSize: 24 }}>
 							{again ? "Sign in again" : "Sign in"}
 						</Txt>
@@ -291,7 +275,6 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 										returnKeyType="next"
 										submitBehavior="submit"
 										onSubmitEditing={() => passwordInput.current?.focus()}
-										onFocus={() => focus("email")}
 										value={email}
 										error={errors.email}
 										onChangeText={(value) => {
@@ -307,7 +290,6 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 										textContentType="password"
 										returnKeyType="go"
 										onSubmitEditing={() => void submit()}
-										onFocus={() => focus("password")}
 										value={password}
 										error={errors.password}
 										onChangeText={(value) => {
@@ -317,14 +299,7 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 									/>
 									{error ? <Notice tone="danger" text={error} /> : null}
 								</View>
-								<View
-									style={{ marginTop: 24 }}
-									onLayout={(event) => {
-										setButtonBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)
-										// an error message above moved the button, and maybe the focused box: measure that again
-										measureFocused()
-									}}
-								>
+								<View style={{ marginTop: 24 }}>
 									<Button label={busy ? "Signing in…" : "Sign in"} busy={busy} onPress={() => void submit()} />
 								</View>
 								{again ? <Button small kind="plain" label="Sign out and close open forms" disabled={busy} onPress={() => void signOut()} style={{ marginTop: 8 }} /> : null}
@@ -348,24 +323,30 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 							</>
 						)}
 					</View>
+					</ScrollView>
 				</View>
-			</KeyboardAwareScrollView>
+			</KeyboardAvoidingView>
 		</View>
 	)
 }
 
 const styles = StyleSheet.create({
 	page: { flex: 1, backgroundColor: colors.ink },
-	scroll: { flex: 1 },
-	// exactly the screen's height when the form fits, so the white sheet reaches the bottom and there is nothing to scroll
-	content: { flexGrow: 1 },
+	fill: { flex: 1 },
+	// the form fills the sheet, so there is nothing to scroll when it fits
+	content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: SHEET_TOP },
 	width: { width: "100%", maxWidth: 520, alignSelf: "center" },
 	head: { paddingHorizontal: 24, paddingBottom: HEAD_BOTTOM },
 	logoTile: { width: 84, height: 64, borderRadius: 20, backgroundColor: colors.accentLight, alignItems: "center", justifyContent: "center" },
 	logo: { width: 64, height: 31 },
+	headCompact: { paddingBottom: HEAD_BOTTOM_COMPACT },
+	brandRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+	logoTileSmall: { width: 48, height: 40, borderRadius: 12 },
+	logoSmall: { width: 36, height: 18 },
+	nameSmall: { flex: 1, fontFamily: fonts.display, fontSize: 20, lineHeight: 26, letterSpacing: -0.3 },
 	name: { fontFamily: fonts.display, fontSize: 38, lineHeight: 42, letterSpacing: -0.8, marginTop: 28 },
 	tagline: { fontSize: 16, lineHeight: 24, maxWidth: 300, marginTop: 14 },
 	features: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 20 },
 	feature: { flexDirection: "row", alignItems: "center", gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.onInkChip },
-	sheet: { flexGrow: 1, backgroundColor: colors.card, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 24, paddingTop: SHEET_TOP },
+	sheet: { flex: 1, overflow: "hidden", backgroundColor: colors.card, borderTopLeftRadius: 32, borderTopRightRadius: 32 },
 })

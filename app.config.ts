@@ -15,7 +15,7 @@ const config: ExpoConfig = {
 	owner: "cloudhouse-production",
 	version: "1.0.0",
 	platforms: ["ios", "android", "web"],
-	// the web build only serves the console's "Login as" window (read-only support session in a phone-sized window)
+	// the web build only serves the console's "Login as" tab (read-only support session, drawn as a phone)
 	web: { bundler: "metro" },
 	scheme: "cloudhouse",
 	orientation: "default",

@@ -14,7 +14,7 @@ const MIN_WIDTH = 600
 
 const timeNow = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: false })
 
-/** Whether this page is the app opened on its own in a desktop browser (the console's "Login as" window), not inside the frame. */
+/** Whether this page is the app opened on its own in a desktop browser (the console's "Login as" tab), not inside the frame. */
 export function wantsPhoneFrame(): boolean {
 	if (Platform.OS !== "web" || typeof window === "undefined") return false
 	return window.self === window.top && window.innerWidth >= MIN_WIDTH
@@ -22,11 +22,13 @@ export function wantsPhoneFrame(): boolean {
 
 /**
  * The app shown as a phone on a desktop page: it runs in an iframe of its own address, so it gets a true phone-sized
- * screen. The address (with the support code) goes to the frame untouched; this page never reads the code.
+ * screen. The address (with the support code) goes to the frame untouched; this page never reads the code, only clears it.
  */
 export function PhoneFrame() {
 	const [scale, setScale] = useState(1)
 	const [clock, setClock] = useState(timeNow)
+	// kept from the first render, so the frame is not reloaded when the address bar is cleared below
+	const [address] = useState(() => window.location.href)
 	useEffect(() => {
 		const fit = () => setScale(Math.min(1, (window.innerHeight - 20) / FRAME.height, (window.innerWidth - 20) / FRAME.width))
 		fit()
@@ -41,6 +43,10 @@ export function PhoneFrame() {
 		document.title = "CloudHouse Transport"
 		document.body.style.margin = "0"
 	}, [])
+
+	// The frame has the code once it has loaded; a spent code must not stay in this tab's address bar or history. Not
+	// done on mount: the router writes the address back while it starts.
+	const clearAddress = () => window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search)
 
 	const stage = {
 		position: "fixed" as const,
@@ -107,7 +113,7 @@ export function PhoneFrame() {
 				"div",
 				{ style: glass },
 				createElement("div", { style: bar }, createElement("span", null, clock), icons),
-				createElement("iframe", { title: "CloudHouse Transport", src: window.location.href, style: frame, allow: "clipboard-write" }),
+				createElement("iframe", { title: "CloudHouse Transport", src: address, style: frame, allow: "clipboard-write", onLoad: clearAddress }),
 				createElement("div", { style: home }, createElement("div", { style: pill })),
 			),
 			createElement("div", { style: notch }),

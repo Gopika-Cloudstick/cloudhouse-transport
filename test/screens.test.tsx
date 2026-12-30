@@ -68,14 +68,14 @@ describe("sign in", () => {
 		expect(screen.getByText("Password is required")).toBeOnTheScreen()
 		expect(authService.login).not.toHaveBeenCalled()
 	})
-	// heights as on a phone, in the order the layout reports them: brand block, tagline and chips, form column, scroll view
+	// heights as on a phone, in the order the layout reports them: brand block, tagline and chips, form column, page
 	const layOut = async (viewport: number) => {
 		const at = (id: string, layout: { y?: number; height: number }) =>
 			fireEvent(screen.getByTestId(id), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, ...layout } } })
 		await at("sign-in-brand", { y: 57, height: 176 })
 		await at("sign-in-extras", { height: 158 })
 		await at("sign-in-form", { height: 410 })
-		await at("sign-in-scroll", { height: viewport })
+		await at("sign-in-page", { height: viewport })
 	}
 	it("keeps the tagline when everything fits on the screen", async () => {
 		await show(<SignInScreen />)
@@ -92,7 +92,7 @@ describe("sign in", () => {
 	it("leaves the header alone if the window shrinks for the keyboard", async () => {
 		await show(<SignInScreen />)
 		await layOut(912)
-		await fireEvent(screen.getByTestId("sign-in-scroll"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 560 } } })
+		await fireEvent(screen.getByTestId("sign-in-page"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 560 } } })
 		expect(screen.getByText(/in one place/)).toBeOnTheScreen()
 	})
 	it("shows the server's message", async () => {
