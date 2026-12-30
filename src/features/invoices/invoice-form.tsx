@@ -3,20 +3,21 @@ import { useState } from "react"
 import { Pressable, View } from "react-native"
 
 import { checkInvoiceForm, INVOICE_ON_DUE, emptyLine, formTotals, initialFormState, lineValues, toInvoicePayload, withIssueDate, withPeriodFrom, withVat } from "@/core/rules/invoice-rules"
-import type { InvoiceFormState, LineState, ProblemArea } from "@/core/rules/invoice-rules"
+import type { DeductionState, InvoiceFormState, LineState, ProblemArea } from "@/core/rules/invoice-rules"
 import type { Customer } from "@/core/types/customer-types"
 import type { Invoice, InvoicePayload } from "@/core/types/invoice-types"
 import type { Vehicle } from "@/core/types/vehicle-types"
 import { confirmAction } from "@/core/utils/confirm"
-import { formatAmount, formatMoney, withCurrency } from "@/core/utils/format"
+import { formatAmount, formatMoney } from "@/core/utils/format"
 import { amountInWords, formatNumber, lineTaxable, lineVat, round2 } from "@/core/utils/invoice-calc"
 import { colors, fonts } from "@/theme/theme"
 import { Button, IconButton, Row, Segmented, TextLink } from "@/ui/controls"
-import { DateField, NumberField, TextField } from "@/ui/fields"
+import { DateField, TextField } from "@/ui/fields"
 import { Icon } from "@/ui/icon"
 import { Card, DetailRow, FormPage, Notice, SectionHeader } from "@/ui/layout"
 import { useSetting } from "@/hooks/queries"
 import { Txt } from "@/ui/text"
+import { DeductionSheet } from "./deduction-sheet"
 import { setDraftPreview } from "./document/draft-preview"
 import { ItemSheet } from "./item-sheet"
 
@@ -49,6 +50,8 @@ export function InvoiceForm({ invoice, customer, vehicle, initialVatIncluded, sa
 	const [showProblems, setShowProblems] = useState(false)
 	/** Index of the line being edited; -1 for a new one; null when the editor is closed. */
 	const [editing, setEditing] = useState<number | null>(null)
+	/** Same as `editing`, for the deduction editor. */
+	const [editingDeduction, setEditingDeduction] = useState<number | null>(null)
 	const locked = saving || unconfirmed
 
 	const update = (next: InvoiceFormState) => {
@@ -73,7 +76,11 @@ export function InvoiceForm({ invoice, customer, vehicle, initialVatIncluded, sa
 		const lines = state.lines.filter((_, position) => position !== index)
 		change({ lines: lines.length > 0 ? lines : [emptyLine(state.vatIncluded)] })
 	}
-	const setDeduction = (index: number, patch: Partial<InvoiceFormState["deductions"][number]>) => change({ deductions: state.deductions.map((item, position) => (position === index ? { ...item, ...patch } : item)) })
+	const saveDeduction = (deduction: DeductionState) => {
+		const deductions = editingDeduction === null || editingDeduction < 0 ? [...state.deductions, deduction] : state.deductions.map((other, index) => (index === editingDeduction ? deduction : other))
+		change({ deductions })
+	}
+	const removeDeduction = (index: number) => change({ deductions: state.deductions.filter((_, position) => position !== index) })
 
 	const submit = () => {
 		setShowProblems(true)
@@ -182,19 +189,15 @@ export function InvoiceForm({ invoice, customer, vehicle, initialVatIncluded, sa
 			<Button kind="soft" icon="plus" label="Add item" disabled={locked} onPress={() => setEditing(-1)} style={{ minHeight: 50 }} />
 
 			<SectionHeader title="Deductions" />
-			{state.deductions.map((item, index) => (
-				<Card key={index} style={{ gap: 12 }}>
-					<TextField label="Description" maxLength={200} placeholder="e.g. Advance recovered" value={item.description} onChangeText={(description) => setDeduction(index, { description })} editable={!locked} />
-					<View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
-						<View style={{ flex: 1 }}>
-							<NumberField label={withCurrency("Amount")} placeholder="0.00" value={item.amount} onChangeText={(amount) => setDeduction(index, { amount })} editable={!locked} />
-						</View>
-						<IconButton kind="square" icon="trash" color={colors.danger} label="Remove deduction" disabled={locked} onPress={() => change({ deductions: state.deductions.filter((_, position) => position !== index) })} />
-					</View>
+			{state.deductions.length > 0 ? (
+				<Card padded={false}>
+					{state.deductions.map((deduction, index) => (
+						<DeductionRow key={index} deduction={deduction} number={index + 1} first={index === 0} disabled={locked} onPress={() => setEditingDeduction(index)} />
+					))}
 				</Card>
-			))}
+			) : null}
 			{problemIn("deductions") ? <Txt v="error">{problemIn("deductions")}</Txt> : null}
-			<Button kind="outline" icon="plus" label="Add deduction" disabled={locked} onPress={() => change({ deductions: [...state.deductions, { description: "", amount: "" }] })} style={{ minHeight: 50 }} />
+			<Button kind="soft" icon="plus" label="Add deduction" disabled={locked} onPress={() => setEditingDeduction(-1)} style={{ minHeight: 50 }} />
 
 			<Card style={{ paddingVertical: 10 }}>
 				<DetailRow label="Taxable amount" value={formatMoney(totals.taxable)} />
@@ -231,6 +234,15 @@ export function InvoiceForm({ invoice, customer, vehicle, initialVatIncluded, sa
 					onClose={() => setEditing(null)}
 				/>
 			) : null}
+			{editingDeduction !== null ? (
+				<DeductionSheet
+					deduction={editingDeduction >= 0 ? state.deductions[editingDeduction] : { description: "", amount: "" }}
+					isNew={editingDeduction < 0}
+					onSave={saveDeduction}
+					onRemove={() => removeDeduction(editingDeduction)}
+					onClose={() => setEditingDeduction(null)}
+				/>
+			) : null}
 		</FormPage>
 	)
 }
@@ -265,6 +277,26 @@ function ItemRow({ line, number, first, vatIncluded, hasVat, disabled, onPress }
 				</Txt>
 			</View>
 			<Txt v="amountS">{formatMoney(gross)}</Txt>
+			<Icon name="right" size={16} color={colors.textMuted} />
+		</Pressable>
+	)
+}
+
+interface DeductionRowProps {
+	deduction: DeductionState
+	number: number
+	first: boolean
+	disabled: boolean
+	onPress: () => void
+}
+
+function DeductionRow({ deduction, number, first, disabled, onPress }: DeductionRowProps) {
+	return (
+		<Pressable accessibilityRole="button" accessibilityHint="Edit this deduction" disabled={disabled} onPress={onPress} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, minHeight: 56, borderTopWidth: first ? 0 : 1, borderTopColor: colors.line, opacity: pressed ? 0.6 : 1 })}>
+			<Txt v="strong" numberOfLines={3} style={{ flex: 1, lineHeight: 20 }}>
+				{`${number}. ${deduction.description}`}
+			</Txt>
+			<Txt v="amountS">{`− ${formatMoney(Number(deduction.amount))}`}</Txt>
 			<Icon name="right" size={16} color={colors.textMuted} />
 		</Pressable>
 	)

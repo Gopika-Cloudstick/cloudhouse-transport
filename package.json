@@ -68,6 +68,7 @@
     "web": "node scripts/web.js",
     "dev-client": "expo start --dev-client",
     "go": "expo start --go --tunnel",
+    "phone": "node scripts/phone.js",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",

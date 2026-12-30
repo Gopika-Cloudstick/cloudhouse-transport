@@ -279,6 +279,33 @@ describe("item editor", () => {
 	})
 })
 
+describe("invoice deductions", () => {
+	const { customer, vehicle } = makeInvoice()
+	it("adds, edits and removes a deduction through the editor, like an item", async () => {
+		await show(<InvoiceForm invoice={makeInvoice()} customer={customer!} vehicle={vehicle!} initialVatIncluded saving={false} error="" onSubmit={jest.fn()} onCheck={jest.fn()} onDirty={jest.fn()} onBack={jest.fn()} />)
+		await press("Add deduction")
+		// the sheet's own button has the same label as the one that opened it
+		const save = () => fireEvent.press(screen.getAllByRole("button", { name: "Add deduction" }).at(-1)!)
+		await save()
+		expect(screen.getByText("Description is required")).toBeOnTheScreen()
+		expect(screen.getByText("Enter an amount above 0")).toBeOnTheScreen()
+		await fireEvent.changeText(screen.getByLabelText("Description"), "  Advance ")
+		await fireEvent.changeText(screen.getByLabelText("Amount (AED)"), "5")
+		await save()
+		expect(screen.queryByLabelText("Amount (AED)")).toBeNull()
+		expect(screen.getByText("1. Advance")).toBeOnTheScreen()
+
+		await fireEvent.press(screen.getByText("1. Advance"))
+		await fireEvent.changeText(screen.getByLabelText("Amount (AED)"), "8")
+		await press("Save deduction")
+		expect(screen.getAllByText("− AED 8.00").length).toBeGreaterThan(0)
+
+		await fireEvent.press(screen.getByText("1. Advance"))
+		await press("Remove")
+		expect(screen.queryByText("1. Advance")).toBeNull()
+	})
+})
+
 describe("invoice page", () => {
 	it("shows the invoice and only the actions that apply", async () => {
 		jest.mocked(invoiceService.getById).mockResolvedValue(makeInvoice({ status: "partial", paid_amount: 5 }))

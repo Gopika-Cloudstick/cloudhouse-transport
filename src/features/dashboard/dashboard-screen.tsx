@@ -78,8 +78,8 @@ export function DashboardScreen() {
 								<>
 									<DashboardHero data={data} choice={choice} />
 									<CollectionCard data={data} />
-									<RecentCard data={data} />
 									<Insights data={data} choice={choice} />
+									<RecentCard data={data} />
 								</>
 							)
 						}}

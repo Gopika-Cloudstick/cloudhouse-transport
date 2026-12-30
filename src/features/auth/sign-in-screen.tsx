@@ -1,7 +1,7 @@
 import { Image } from "expo-image"
 import { useEffect, useRef, useState } from "react"
 import type { ComponentRef } from "react"
-import { Keyboard, LayoutAnimation, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native"
+import { Keyboard, LayoutAnimation, Platform, ScrollView, StatusBar, StyleSheet, TextInput, useWindowDimensions, View } from "react-native"
 import { KeyboardAvoidingView, KeyboardEvents } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg"
@@ -89,6 +89,8 @@ function useKeyboardOpen(): boolean {
 export function SignInScreen({ again = false }: { again?: boolean }) {
 	const insets = useSafeAreaInsets()
 	const window = useWindowDimensions()
+	// Expo Go can report a smaller top inset than the status bar really is: never start the header underneath it
+	const top = Math.max(insets.top, Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0)
 	const user = useAppSelector((state) => state.auth.user)
 	const [email, setEmail] = useState(again ? (user?.email ?? "") : "")
 	const [password, setPassword] = useState("")
@@ -168,7 +170,7 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 			<KeyboardAvoidingView behavior="padding" style={styles.fill}>
 				{/* the gradient sits under the header and the sheet's rounded corners */}
 				<Backdrop height={headerHeight + 32} />
-				<View style={[styles.width, styles.head, compact && styles.headCompact, { paddingTop: insets.top + (compact ? HEAD_TOP_COMPACT : HEAD_TOP) }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
+				<View style={[styles.width, styles.head, compact && styles.headCompact, { paddingTop: top + (compact ? HEAD_TOP_COMPACT : HEAD_TOP) }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
 					{compact ? (
 						<View testID="sign-in-brand-compact" style={styles.brandRow}>
 							{logo}
@@ -220,109 +222,109 @@ export function SignInScreen({ again = false }: { again?: boolean }) {
 						overScrollMode="never"
 						keyboardShouldPersistTaps="handled"
 					>
-					<View testID="sign-in-form" style={styles.width} onLayout={(event) => setFormHeight(event.nativeEvent.layout.height)}>
-						<Txt v="sheetTitle" style={{ fontSize: 24 }}>
-							{again ? "Sign in again" : "Sign in"}
-						</Txt>
-						<Txt v="muted" style={{ fontSize: 14, marginTop: 6, marginBottom: 24 }}>
-							{again ? "Your session has ended. Sign in to continue where you left off." : "Use your work email and password."}
-						</Txt>
-						{supportMode ? (
-							<View style={{ gap: 16 }}>
-								<Notice tone="warning" text="For CloudHouse support staff. The session is recorded, shown to the business and ends after 60 minutes at most." />
-								<TextField
-									label="Support code"
-									placeholder="ABCD2345"
-									autoCapitalize="characters"
-									autoCorrect={false}
-									autoComplete="off"
-									maxLength={12}
-									returnKeyType="go"
-									onSubmitEditing={() => void submitCode()}
-									value={code}
-									error={errors.code}
-									onChangeText={(value) => {
-										setCode(value)
-										setErrors((current) => ({ ...current, code: undefined }))
-									}}
-								/>
-								{error ? <Notice tone="danger" text={error} /> : null}
-								<Button label={busy ? "Starting…" : "Start support session"} busy={busy} onPress={() => void submitCode()} />
-								<Button
-									small
-									kind="plain"
-									label="Back to normal sign-in"
-									disabled={busy}
-									onPress={() => {
-										setSupportMode(false)
-										setError("")
-										setErrors({})
-									}}
-								/>
-							</View>
-						) : (
-							<>
+						<View testID="sign-in-form" style={styles.width} onLayout={(event) => setFormHeight(event.nativeEvent.layout.height)}>
+							<Txt v="sheetTitle" style={{ fontSize: 24 }}>
+								{again ? "Sign in again" : "Sign in"}
+							</Txt>
+							<Txt v="muted" style={{ fontSize: 14, marginTop: 6, marginBottom: 24 }}>
+								{again ? "Your session has ended. Sign in to continue where you left off." : "Use your work email and password."}
+							</Txt>
+							{supportMode ? (
 								<View style={{ gap: 16 }}>
+									<Notice tone="warning" text="For CloudHouse support staff. The session is recorded, shown to the business and ends after 60 minutes at most." />
 									<TextField
-										inputRef={emailInput}
-										label="Email"
-										placeholder="you@company.com"
-										keyboardType="email-address"
-										autoCapitalize="none"
+										label="Support code"
+										placeholder="ABCD2345"
+										autoCapitalize="characters"
 										autoCorrect={false}
-										autoComplete="username"
-										textContentType="username"
-										returnKeyType="next"
-										submitBehavior="submit"
-										onSubmitEditing={() => passwordInput.current?.focus()}
-										value={email}
-										error={errors.email}
-										onChangeText={(value) => {
-											setEmail(value)
-											setErrors((current) => ({ ...current, email: undefined }))
-										}}
-									/>
-									<PasswordField
-										inputRef={passwordInput}
-										label="Password"
-										placeholder="Enter your password"
-										autoComplete="current-password"
-										textContentType="password"
+										autoComplete="off"
+										maxLength={12}
 										returnKeyType="go"
-										onSubmitEditing={() => void submit()}
-										value={password}
-										error={errors.password}
+										onSubmitEditing={() => void submitCode()}
+										value={code}
+										error={errors.code}
 										onChangeText={(value) => {
-											setPassword(value)
-											setErrors((current) => ({ ...current, password: undefined }))
+											setCode(value)
+											setErrors((current) => ({ ...current, code: undefined }))
 										}}
 									/>
 									{error ? <Notice tone="danger" text={error} /> : null}
-								</View>
-								<View style={{ marginTop: 24 }}>
-									<Button label={busy ? "Signing in…" : "Sign in"} busy={busy} onPress={() => void submit()} />
-								</View>
-								{again ? <Button small kind="plain" label="Sign out and close open forms" disabled={busy} onPress={() => void signOut()} style={{ marginTop: 8 }} /> : null}
-								<Txt v="muted" align="center" style={{ marginTop: 18 }}>
-									Forgot your password? Ask a colleague to reset it under Settings → Staff.
-								</Txt>
-								{again ? null : (
+									<Button label={busy ? "Starting…" : "Start support session"} busy={busy} onPress={() => void submitCode()} />
 									<Button
 										small
 										kind="plain"
-										label="Support sign-in"
+										label="Back to normal sign-in"
 										disabled={busy}
-										style={{ marginTop: 6 }}
 										onPress={() => {
-											setSupportMode(true)
+											setSupportMode(false)
 											setError("")
 											setErrors({})
 										}}
 									/>
-								)}
-							</>
-						)}
-					</View>
+								</View>
+							) : (
+								<>
+									<View style={{ gap: 16 }}>
+										<TextField
+											inputRef={emailInput}
+											label="Email"
+											placeholder="you@company.com"
+											keyboardType="email-address"
+											autoCapitalize="none"
+											autoCorrect={false}
+											autoComplete="username"
+											textContentType="username"
+											returnKeyType="next"
+											submitBehavior="submit"
+											onSubmitEditing={() => passwordInput.current?.focus()}
+											value={email}
+											error={errors.email}
+											onChangeText={(value) => {
+												setEmail(value)
+												setErrors((current) => ({ ...current, email: undefined }))
+											}}
+										/>
+										<PasswordField
+											inputRef={passwordInput}
+											label="Password"
+											placeholder="Enter your password"
+											autoComplete="current-password"
+											textContentType="password"
+											returnKeyType="go"
+											onSubmitEditing={() => void submit()}
+											value={password}
+											error={errors.password}
+											onChangeText={(value) => {
+												setPassword(value)
+												setErrors((current) => ({ ...current, password: undefined }))
+											}}
+										/>
+										{error ? <Notice tone="danger" text={error} /> : null}
+									</View>
+									<View style={{ marginTop: 24 }}>
+										<Button label={busy ? "Signing in…" : "Sign in"} busy={busy} onPress={() => void submit()} />
+									</View>
+									{again ? <Button small kind="plain" label="Sign out and close open forms" disabled={busy} onPress={() => void signOut()} style={{ marginTop: 8 }} /> : null}
+									<Txt v="muted" align="center" style={{ marginTop: 18 }}>
+										Forgot your password? Ask a colleague to reset it under Settings → Staff.
+									</Txt>
+									{again ? null : (
+										<Button
+											small
+											kind="plain"
+											label="Support sign-in"
+											disabled={busy}
+											style={{ marginTop: 6 }}
+											onPress={() => {
+												setSupportMode(true)
+												setError("")
+												setErrors({})
+											}}
+										/>
+									)}
+								</>
+							)}
+						</View>
 					</ScrollView>
 				</View>
 			</KeyboardAvoidingView>

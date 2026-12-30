@@ -25,7 +25,7 @@ function categoryRows(rows: AmountRow[]): ShareRow[] {
 	return slices
 }
 
-/** The month-by-month chart and the breakdown ring, each with a switch, below the recent records. */
+/** The month-by-month chart and the breakdown ring, each with a switch, above the recent records. */
 export function Insights({ data, choice }: { data: Dashboard; choice: PeriodChoice }) {
 	const [trend, setTrend] = useState<Trend>("billed")
 	const [split, setSplit] = useState<Split>("received")
