@@ -68,14 +68,14 @@ describe("sign in", () => {
 		expect(screen.getByText("Password is required")).toBeOnTheScreen()
 		expect(authService.login).not.toHaveBeenCalled()
 	})
-	// heights as on a phone, in the order the layout reports them: brand block, tagline and chips, form column, scroll view
+	// heights as on a phone, in the order the layout reports them: brand block, tagline and chips, form column, page
 	const layOut = async (viewport: number) => {
 		const at = (id: string, layout: { y?: number; height: number }) =>
 			fireEvent(screen.getByTestId(id), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, ...layout } } })
 		await at("sign-in-brand", { y: 57, height: 176 })
 		await at("sign-in-extras", { height: 158 })
 		await at("sign-in-form", { height: 410 })
-		await at("sign-in-scroll", { height: viewport })
+		await at("sign-in-page", { height: viewport })
 	}
 	it("keeps the tagline when everything fits on the screen", async () => {
 		await show(<SignInScreen />)
@@ -92,7 +92,7 @@ describe("sign in", () => {
 	it("leaves the header alone if the window shrinks for the keyboard", async () => {
 		await show(<SignInScreen />)
 		await layOut(912)
-		await fireEvent(screen.getByTestId("sign-in-scroll"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 560 } } })
+		await fireEvent(screen.getByTestId("sign-in-page"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 560 } } })
 		expect(screen.getByText(/in one place/)).toBeOnTheScreen()
 	})
 	it("shows the server's message", async () => {
@@ -276,6 +276,33 @@ describe("item editor", () => {
 		await press("Make the amount negative")
 		await press("Add item")
 		expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ description: "Trip", unit_price: "-43.5" }))
+	})
+})
+
+describe("invoice deductions", () => {
+	const { customer, vehicle } = makeInvoice()
+	it("adds, edits and removes a deduction through the editor, like an item", async () => {
+		await show(<InvoiceForm invoice={makeInvoice()} customer={customer!} vehicle={vehicle!} initialVatIncluded saving={false} error="" onSubmit={jest.fn()} onCheck={jest.fn()} onDirty={jest.fn()} onBack={jest.fn()} />)
+		await press("Add deduction")
+		// the sheet's own button has the same label as the one that opened it
+		const save = () => fireEvent.press(screen.getAllByRole("button", { name: "Add deduction" }).at(-1)!)
+		await save()
+		expect(screen.getByText("Description is required")).toBeOnTheScreen()
+		expect(screen.getByText("Enter an amount above 0")).toBeOnTheScreen()
+		await fireEvent.changeText(screen.getByLabelText("Description"), "  Advance ")
+		await fireEvent.changeText(screen.getByLabelText("Amount (AED)"), "5")
+		await save()
+		expect(screen.queryByLabelText("Amount (AED)")).toBeNull()
+		expect(screen.getByText("1. Advance")).toBeOnTheScreen()
+
+		await fireEvent.press(screen.getByText("1. Advance"))
+		await fireEvent.changeText(screen.getByLabelText("Amount (AED)"), "8")
+		await press("Save deduction")
+		expect(screen.getAllByText("− AED 8.00").length).toBeGreaterThan(0)
+
+		await fireEvent.press(screen.getByText("1. Advance"))
+		await press("Remove")
+		expect(screen.queryByText("1. Advance")).toBeNull()
 	})
 })
 
