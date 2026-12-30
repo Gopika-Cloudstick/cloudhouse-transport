@@ -135,6 +135,8 @@ export function startSession(): Promise<void> {
 
 async function begin(): Promise<void> {
 	tokenHolder.setUnauthorizedHandler(expire)
+	// marked before anything else: marked only later, a new browser's first reload would sign a code session out
+	const firstLaunch = isFirstLaunch()
 	const code = takeSupportCodeFromAddress()
 	if (code) {
 		try {
@@ -145,7 +147,7 @@ async function begin(): Promise<void> {
 			await sessionStorage.clear()
 		}
 	}
-	if (isFirstLaunch()) await sessionStorage.clear()
+	if (firstLaunch) await sessionStorage.clear()
 	const saved = await sessionStorage.read()
 	if (!saved || saved.expiresAt <= Date.now()) {
 		await wipe()

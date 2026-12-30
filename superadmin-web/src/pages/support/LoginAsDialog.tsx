@@ -1,50 +1,18 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { platformApi } from "../../api/platform"
 import { errorMessage } from "../../api/client"
 import type { AppType, LoginAsResult, Member } from "../../api/types"
 import { roleLabel } from "../../ui/Status"
-import { launchBase, launchSrc, reachable, watchClosed, windowFeatures } from "./launch"
-
-function useCountdown(until: string | undefined): number {
-	const [now, setNow] = useState(() => Date.now())
-	useEffect(() => {
-		if (!until) return
-		const timer = setInterval(() => setNow(Date.now()), 1000)
-		return () => clearInterval(timer)
-	}, [until])
-	if (!until) return 0
-	return Math.max(0, Math.round((new Date(until.endsWith("Z") ? until : `${until}Z`).getTime() - now) / 1000))
-}
-
-/** The one-time code, shown once with the time left: Transport's stand-in for POS's new tab (its app runs on the phone). */
-export function SupportCode({ result }: { result: LoginAsResult }) {
-	const left = useCountdown(result.code_expires_at)
-	const { session } = result
-	return (
-		<div>
-			<p className="sa-hint">
-				Signs in as <strong>{session.target_name}</strong> ({session.target_email} · {roleLabel(session.target_role)}),{" "}
-				{session.mode === "write" ? "with permission to change data" : "read-only"}. In the CloudHouse Transport app, tap <strong>Support sign-in</strong> and enter:
-			</p>
-			<div className="support-code" aria-label="One-time code">
-				{result.code}
-			</div>
-			<p className="sa-hint" role="timer">
-				{left > 0 ? `The code works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} more.` : "The code has expired. Pick the person again for a new one."} The
-				session then lasts at most 60 minutes. This code is not shown again.
-			</p>
-		</div>
-	)
-}
+import { launchBase, launchSrc, reachable, watchClosed } from "./launch"
 
 /** "Login as" for support, as in the POS console (components/LoginAsModal.tsx): the business's people by name, a
  * search once the list is long, and one "Login as" button per person. What it does follows the business:
  *  - a website business: its website opens in a new tab, already signed in as that person;
- *  - a mobile business: the real app opens in its own phone-sized window, signed in as that person, with the business's real data.
- * Either way the session is read-only, ends when that window is closed, and every use is in the activity log and on the
- * business's Support access list. With no address set up, the same click gives a one-time code to enter in the app. If the
- * address is set up but nothing answers there, it says so and no code is made. */
+ *  - a mobile business: the real app opens in a new tab, drawn as a phone, signed in as that person, with the business's real data.
+ * Either way the session is read-only, ends when that tab is closed, and every use is in the activity log and on the
+ * business's Support access list. Nobody reads or types a code: it goes to the
+ * new tab in the address. With no address set up, or nothing answering there, it says so and no session is made. */
 export function LoginAsDialog({ businessId, businessName, appType = "mobile", onClose, launchUrl }: { businessId: number; businessName?: string; appType?: AppType; onClose: () => void; launchUrl?: string }) {
 	const queryClient = useQueryClient()
 	const base = launchUrl ?? launchBase(appType)
@@ -63,10 +31,8 @@ export function LoginAsDialog({ businessId, businessName, appType = "mobile", on
 			}
 			refresh()
 			// the app or website redeems the code a moment later: refresh again so the session shows as active, not waiting
-			if (base) {
-				setTimeout(refresh, 2000)
-				setTimeout(refresh, 6000)
-			}
+			setTimeout(refresh, 2000)
+			setTimeout(refresh, 6000)
 		},
 		onSettled: () => setBusyId(null),
 	})
@@ -78,16 +44,15 @@ export function LoginAsDialog({ businessId, businessName, appType = "mobile", on
 
 	const open = async (person: Member) => {
 		setNotice("")
-		// not set up to open anything: the one-time code is the only way in
 		if (!base) {
-			setBusyId(person.id)
-			start.mutate(person)
+			setNotice(`The ${target}'s address is not set up for this console. Set ${appType === "web" ? "VITE_BUSINESS_WEB_URL" : "VITE_APP_PREVIEW_URL"} and build it again.`)
 			return
 		}
-		// the window opens inside the click, so the browser lets it through; it is sent to the address once the code is ready
-		const win = window.open("about:blank", `ch-support-${businessId}`, windowFeatures(appType))
+		// the tab opens inside the click, so the browser lets it through; it is sent to the address once the code is ready.
+		// The app gets a new tab each time: sending an open one to a new "#support_code" would not reload it.
+		const win = window.open("about:blank", appType === "web" ? `ch-support-${businessId}` : "_blank")
 		if (!win) {
-			setNotice("Your browser blocked the new window. Allow pop-ups for this console, then try again.")
+			setNotice("Your browser blocked the new tab. Allow pop-ups for this console, then try again.")
 			return
 		}
 		win.opener = null
@@ -103,7 +68,7 @@ export function LoginAsDialog({ businessId, businessName, appType = "mobile", on
 		start.mutate(person, {
 			onSuccess: (result) => {
 				win.location.href = launchSrc(base, result.code, appType)
-				// nothing more to show here: the website or app is open. Closing its window ends the session.
+				// nothing more to show here: the website or app is open. Closing its tab ends the session.
 				watchClosed(win, () => endSession(result))
 				onClose()
 			},
@@ -132,16 +97,12 @@ export function LoginAsDialog({ businessId, businessName, appType = "mobile", on
 					{notice && <p className="sa-error">{notice}</p>}
 					{launching ? (
 						<p className="sa-empty">Opening the {target}…</p>
-					) : start.data ? (
-						<SupportCode result={start.data} />
 					) : (
 						<>
 							<p className="sa-hint">
-								{base
-										? appType === "web"
-											? "Opens the business's website in a new tab, signed in as the person you pick, read-only, with the business's real data. "
-											: "Opens the CloudHouse Transport app in its own window, signed in as the person you pick, read-only, with the business's real data. "
-										: "Gives a one-time code that signs the CloudHouse Transport app in as the person you pick, read-only, for support and debugging. "}
+								{appType === "web"
+									? "Opens the business's website in a new tab, signed in as the person you pick, read-only, with the business's real data. "
+									: "Opens the CloudHouse Transport app in a new tab, in phone view, signed in as the person you pick, read-only, with the business's real data. "}
 								Every use is kept in the activity log and shown to the business.
 							</p>
 							{people.length > 6 && (
