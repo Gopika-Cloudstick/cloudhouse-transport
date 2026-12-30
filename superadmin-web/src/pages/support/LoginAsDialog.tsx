@@ -39,16 +39,12 @@ export function SupportCode({ result }: { result: LoginAsResult }) {
 }
 
 /** "Login as" for support, as in the POS console (components/LoginAsModal.tsx): the business's people by name, a
- * search once the list is long, and one "Login as" button per person. POS then opens the shop in a new tab already
- * signed in; Transport's app runs on the phone, so the same click gives a one-time code to enter there. The session is
- * read-only, and every use is in the activity log and on the business's Support access list. */
-/** "Login as" for support, as in the POS console (components/LoginAsModal.tsx): the business's people by name, a
  * search once the list is long, and one "Login as" button per person. What it does follows the business:
  *  - a website business: its website opens in a new tab, already signed in as that person;
  *  - a mobile business: the real app opens in its own phone-sized window, signed in as that person, with the business's real data.
  * Either way the session is read-only, ends when that window is closed, and every use is in the activity log and on the
- * business's Support access list. Without an address to open (not set up, popup blocked, app not running) the same click
- * gives a one-time code to enter in the app, as before. */
+ * business's Support access list. With no address set up, the same click gives a one-time code to enter in the app. If the
+ * address is set up but nothing answers there, it says so and no code is made. */
 export function LoginAsDialog({ businessId, businessName, appType = "mobile", onClose, launchUrl }: { businessId: number; businessName?: string; appType?: AppType; onClose: () => void; launchUrl?: string }) {
 	const queryClient = useQueryClient()
 	const base = launchUrl ?? launchBase(appType)
@@ -80,34 +76,39 @@ export function LoginAsDialog({ businessId, businessName, appType = "mobile", on
 		void Promise.resolve(platformApi.endSupportSession(result.session.id)).catch(() => undefined)
 	}
 
-	const open = (person: Member) => {
-		setBusyId(person.id)
+	const open = async (person: Member) => {
 		setNotice("")
-		// the window opens inside the click, so the browser lets it through; it is sent to the address once the code is ready
-		let win: Window | null = null
-		if (base) {
-			win = window.open("about:blank", `ch-support-${businessId}`, windowFeatures(appType))
-			if (win) {
-				win.opener = null
-				setLaunching(true)
-			} else setNotice("Your browser blocked the new window. Allow pop-ups for this console, then try again.")
+		// not set up to open anything: the one-time code is the only way in
+		if (!base) {
+			setBusyId(person.id)
+			start.mutate(person)
+			return
 		}
+		// the window opens inside the click, so the browser lets it through; it is sent to the address once the code is ready
+		const win = window.open("about:blank", `ch-support-${businessId}`, windowFeatures(appType))
+		if (!win) {
+			setNotice("Your browser blocked the new window. Allow pop-ups for this console, then try again.")
+			return
+		}
+		win.opener = null
+		setBusyId(person.id)
+		// checked before a code is made, so nothing is left waiting when there is nothing to open
+		if (!(await reachable(base))) {
+			win.close()
+			setBusyId(null)
+			setNotice(`The ${target} is not running at ${base}. Start it, then click "Login as" again.`)
+			return
+		}
+		setLaunching(true)
 		start.mutate(person, {
-			onSuccess: async (result) => {
-				if (!win || !base) return
-				if (!(await reachable(base))) {
-					win.close()
-					setLaunching(false)
-					setNotice(`The ${target} is not running at ${base}, so it could not be opened. Use the one-time code below instead.`)
-					return
-				}
+			onSuccess: (result) => {
 				win.location.href = launchSrc(base, result.code, appType)
 				// nothing more to show here: the website or app is open. Closing its window ends the session.
 				watchClosed(win, () => endSession(result))
 				onClose()
 			},
 			onError: () => {
-				win?.close()
+				win.close()
 				setLaunching(false)
 			},
 		})
@@ -128,8 +129,8 @@ export function LoginAsDialog({ businessId, businessName, appType = "mobile", on
 					<h2>Login as{title ? ` — ${title}` : ""}</h2>
 				</div>
 				<div className="sa-modal-body">
-					{notice && start.data && <p className="sa-error">{notice}</p>}
-					{start.data && launching ? (
+					{notice && <p className="sa-error">{notice}</p>}
+					{launching ? (
 						<p className="sa-empty">Opening the {target}…</p>
 					) : start.data ? (
 						<SupportCode result={start.data} />
@@ -172,7 +173,7 @@ export function LoginAsDialog({ businessId, businessName, appType = "mobile", on
 													className="sa-btn primary"
 													disabled={busyId !== null || !person.is_active}
 													title={person.is_active ? `Sign in as ${person.name || person.email}` : "Deactivated"}
-													onClick={() => open(person)}
+													onClick={() => void open(person)}
 												>
 													{busyId === person.id ? "Opening…" : "Login as"}
 												</button>
