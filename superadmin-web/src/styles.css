@@ -770,3 +770,32 @@ ol.steps li {
 	width: 0;
 	height: 0;
 }
+
+/* Wizard step rail: a step after the first came out 2px narrower than its contents (the connector's 12px basis against
+   its 10px min-width), which cut every label short. The later steps share the spare width, so the connectors stretch. */
+.sa-steps .sa-step + .sa-step {
+	flex: 1 1 auto;
+}
+.sa-steps .sa-step + .sa-step::before {
+	min-width: 12px;
+}
+
+/* Three short fields to a row (a new business's invoice and tax names). */
+.sa-grid-3 {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 4px 12px;
+	align-items: start;
+}
+@media (max-width: 700px) {
+	.sa-grid-3 {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* A folded section in a dialog is set off by a rule, not a box, so its fields line up with the fields above. */
+.sa-modal .sa-advanced {
+	border-width: 1px 0 0;
+	border-radius: 0;
+	padding: 12px 0 0;
+}

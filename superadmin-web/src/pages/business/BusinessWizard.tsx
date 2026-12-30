@@ -313,9 +313,9 @@ export function BusinessWizard({
 			{step === "profile" && (
 				<>
 					<p className="sa-modal-note">{isCreate ? "Everything is created together; if anything fails, nothing is saved." : "The code cannot be changed. The currency can be changed only until the first invoice or expense."}</p>
-					{/* Two fields to a row, as in POS's first step; the folded owner contact comes last */}
+					{/* Pairs only where both controls are the same height, so rows line up; the two-line subtitle has its own row */}
+					<TextField label="Business name" required value={input.name} onChange={(e) => set("name", e.target.value)} error={errors.name} hint="Shown in the app, on invoices and in this console." />
 					<div className="sa-grid-2">
-						<TextField label="Business name" required value={input.name} onChange={(e) => set("name", e.target.value)} error={errors.name} hint="Shown in the app, on invoices and in this console." />
 						<TextField
 							label="Code"
 							value={input.code}
@@ -325,8 +325,6 @@ export function BusinessWizard({
 							error={errors.code}
 							hint={isCreate ? "Short unique name; cannot be changed later. Left empty, it is made from the name." : undefined}
 						/>
-					</div>
-					<div className="sa-grid-2">
 						<TextField
 							label="Short name (optional)"
 							value={draft.shortName}
@@ -335,16 +333,16 @@ export function BusinessWizard({
 							error={errors.short_name}
 							hint="Shown where the full name doesn't fit (the app's top bar, the invoice letterhead)."
 						/>
-						<TextArea
-							label="Subtitle (optional)"
-							rows={2}
-							value={draft.tagline}
-							placeholder="Transport & logistics"
-							onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
-							error={errors.tagline}
-							hint="The small line under the name in the letterhead. Press Return to split it over two lines."
-						/>
 					</div>
+					<TextArea
+						label="Subtitle (optional)"
+						rows={2}
+						value={draft.tagline}
+						placeholder="Transport & logistics"
+						onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
+						error={errors.tagline}
+						hint="The small line under the name in the letterhead. Press Return to split it over two lines."
+					/>
 					<div className="sa-grid-2">
 						<TextField label="Country" required maxLength={2} value={input.country} onChange={(e) => set("country", e.target.value.toUpperCase())} error={errors.country} hint="Two-letter code, e.g. AE" />
 						<KitSelectField
@@ -358,7 +356,7 @@ export function BusinessWizard({
 							onChange={(v) => set("app_type", v as AppType)}
 							hint="Decides what Login as does: a website business is signed in on its website; a mobile business is shown in the real app."
 						/>
-						{isCreate && timeZoneField}
+						{timeZoneField}
 						<KitSelectField
 							label="Currency"
 							required
@@ -369,23 +367,21 @@ export function BusinessWizard({
 							disabled={currencyLocked}
 							hint={currencyLocked ? "Locked: this business already has invoices or expenses." : undefined}
 						/>
-						{isCreate && (
-							<>
-								<TextField
-									label="Invoice prefix"
-									required
-									value={input.invoice_prefix}
-									onChange={(e) => set("invoice_prefix", e.target.value.toUpperCase())}
-									error={errors.invoice_prefix}
-									hint={`Numbers invoices as ${input.invoice_prefix || "INV"}-YYYY-0001`}
-								/>
-								<TextField label="Tax name" required value={input.tax_label} onChange={(e) => set("tax_label", e.target.value)} error={errors.tax_label} hint="Printed on invoices, e.g. VAT or GST" />
-								<TextField label="Tax number label" required value={input.tax_id_label} onChange={(e) => set("tax_id_label", e.target.value)} error={errors.tax_id_label} hint="e.g. TRN, GSTIN" />
-							</>
-						)}
-						{/* editing has no invoice fields here (they are in Invoice & tax): Country and Currency pair up, Time zone takes the row */}
-						{!isCreate && <div style={{ gridColumn: "1 / -1" }}>{timeZoneField}</div>}
 					</div>
+					{isCreate && (
+						<div className="sa-grid-3">
+							<TextField
+								label="Invoice prefix"
+								required
+								value={input.invoice_prefix}
+								onChange={(e) => set("invoice_prefix", e.target.value.toUpperCase())}
+								error={errors.invoice_prefix}
+								hint={`Numbers invoices as ${input.invoice_prefix || "INV"}-YYYY-0001`}
+							/>
+							<TextField label="Tax name" required value={input.tax_label} onChange={(e) => set("tax_label", e.target.value)} error={errors.tax_label} hint="Printed on invoices, e.g. VAT or GST" />
+							<TextField label="Tax number label" required value={input.tax_id_label} onChange={(e) => set("tax_id_label", e.target.value)} error={errors.tax_id_label} hint="e.g. TRN, GSTIN" />
+						</div>
+					)}
 					{isDemo && <DemoDaysField value={demoDays} onChange={setDemoDays} {...(errors.demo_days ? { error: errors.demo_days } : {})} />}
 					<details className="sa-advanced" open={Boolean(input.contact_name || input.contact_email || input.contact_phone || input.address || errors.contact_email)}>
 						<summary>Owner contact and address (optional)</summary>

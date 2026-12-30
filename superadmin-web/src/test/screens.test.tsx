@@ -427,11 +427,13 @@ describe("login-as", () => {
 		expect(api.endSupportSession).toHaveBeenCalledWith(41)
 		vi.useRealTimers()
 	})
-	it("when the app is not running, closes the window and gives the one-time code instead", async () => {
+	it("when the app is not running, says so and makes no code", async () => {
 		const { win } = await launchWith("mobile", "http://localhost:8081", false)
-		expect(await screen.findByLabelText("One-time code")).toHaveTextContent("ABCD2345")
+		expect(await screen.findByText(/is not running at http:\/\/localhost:8081/)).toBeInTheDocument()
 		expect(win.close).toHaveBeenCalled()
-		expect(screen.getByText(/is not running at http:\/\/localhost:8081/)).toBeInTheDocument()
+		expect(api.loginAs).not.toHaveBeenCalled()
+		expect(screen.queryByLabelText("One-time code")).not.toBeInTheDocument()
+		expect(screen.getByRole("button", { name: "Login as" })).toBeEnabled()
 	})
 	it("builds the preview address with the code in the fragment, never in the query", () => {
 		expect(launchSrc("https://app.example.com/", "A B/C")).toBe("https://app.example.com/#support_code=A%20B%2FC")
